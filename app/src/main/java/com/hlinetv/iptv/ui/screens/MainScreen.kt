@@ -82,6 +82,13 @@ fun MainScreen(vm: AppViewModel, onPlay: (Channel) -> Unit, onOpenSettings: () -
         }
     }
 
+    // Focus the first channel row once the list has loaded.
+    LaunchedEffect(displayList.isNotEmpty()) {
+        if (displayList.isNotEmpty()) {
+            channelFocus.requestFocus()
+        }
+    }
+
     LaunchedEffect(channels) {
         if (channels.isNotEmpty() && focusedChannel == null) {
             focusedChannel = displayList.firstOrNull()

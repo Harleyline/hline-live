@@ -88,8 +88,16 @@ function submitForm(){
     }
 
     private fun handleAdd(session: IHTTPSession): Response {
-        val content = readBody(session)
-        val params = parseForm(content)
+        val files = HashMap<String, String>()
+        try {
+            session.parseBody(files)
+        } catch (_: Exception) {
+        }
+        // NanoHTTPD decodes form-urlencoded bodies into the session parameter map;
+        // the raw body is only available as "postData" for other content types.
+        val params = HashMap<String, String>()
+        session.parameters.forEach { (k, v) -> if (v.isNotEmpty()) params[k] = v.last() }
+        files["postData"]?.let { params.putAll(parseForm(it)) }
         val playlist = params["playlist"].orEmpty().trim()
         if (playlist.isEmpty()) {
             return newFixedLengthResponse(Response.Status.BAD_REQUEST, MIME_PLAINTEXT, "missing playlist")
@@ -100,12 +108,6 @@ function submitForm(){
         val resp = newFixedLengthResponse(Response.Status.OK, MIME_PLAINTEXT, "ok")
         resp.addHeader("Access-Control-Allow-Origin", "*")
         return resp
-    }
-
-    private fun readBody(session: IHTTPSession): String {
-        val map = HashMap<String, String>()
-        session.parseBody(map)
-        return map["postData"] ?: ""
     }
 
     private fun parseForm(body: String): Map<String, String> {
