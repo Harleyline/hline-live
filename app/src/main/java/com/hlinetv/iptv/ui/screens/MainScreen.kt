@@ -180,7 +180,7 @@ fun MainScreen(vm: AppViewModel, onPlay: (Channel) -> Unit, onOpenSettings: () -
                 }
             } else {
                 LazyColumn(Modifier.fillMaxSize()) {
-                    itemsIndexed(displayList, key = { _, c -> c.url }) { _, channel ->
+                    itemsIndexed(displayList, key = { _, c -> "${c.sourceId}:${c.index}" }) { _, channel ->
                         ChannelRow(
                             channel = channel,
                             isFavorite = favorites.contains(channel.url),
@@ -260,13 +260,25 @@ fun MainScreen(vm: AppViewModel, onPlay: (Channel) -> Unit, onOpenSettings: () -
 
 @Composable
 private fun CategoryItem(title: String, selected: Boolean, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 10.dp, vertical = 3.dp)
             .clip(FocusShape)
-            .background(if (selected) AppColors.AccentDim else Color.Transparent)
-            .focusable()
+            .onFocusChanged { state ->
+                focused = state.isFocused
+                // TiviMate-style: moving focus onto a category switches to it.
+                if (state.isFocused) onClick()
+            }
+            .background(
+                when {
+                    focused -> AppColors.SurfaceHigh
+                    selected -> AppColors.AccentDim
+                    else -> Color.Transparent
+                }
+            )
+            .then(if (focused) Modifier.border(2.dp, AppColors.Accent, FocusShape) else Modifier)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {

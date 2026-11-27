@@ -214,7 +214,7 @@ fun PlayerScreen(vm: AppViewModel, startChannel: Channel, onExit: () -> Unit) {
                     .background(Color(0xB30F1115))
                     .padding(vertical = 12.dp),
             ) {
-                items(groupChannels.size, key = { i -> groupChannels[i].url }) { i ->
+                items(groupChannels.size) { i ->
                     val ch = groupChannels[i]
                     Row(
                         modifier = Modifier
