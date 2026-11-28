@@ -4,12 +4,18 @@ import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hlinetv.iptv.data.Channel
 import com.hlinetv.iptv.player.PlayerManager
@@ -79,7 +85,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@androidx.compose.runtime.Composable
+@Composable
 private fun App() {
     val vm: AppViewModel = viewModel()
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -90,6 +96,7 @@ private fun App() {
     }
 
     val channels by vm.channels.collectAsState()
+    val sources by vm.sources.collectAsState()
     val lastChannelUrl by vm.lastChannelUrl.collectAsState()
     val autoplay by vm.autoplayLast.collectAsState()
 
@@ -97,6 +104,10 @@ private fun App() {
     var screen by remember { mutableStateOf(0) }
     var pendingChannel by remember { mutableStateOf<Channel?>(null) }
     var resumedOnce by remember { mutableStateOf(false) }
+    var didInitialFocus by remember { mutableStateOf(false) }
+    var selectedCategory by remember { mutableStateOf(com.hlinetv.iptv.ui.screens.CATEGORY_ALL) }
+    var focusedChannelUrl by remember { mutableStateOf<String?>(null) }
+    var restoreFocusUrl by remember { mutableStateOf<String?>(null) }
 
     val pushEvents by vm.pushEvents.collectAsState()
     LaunchedEffect(pushEvents) {
@@ -105,6 +116,10 @@ private fun App() {
 
     // Auto-resume the last channel on launch.
     LaunchedEffect(channels, autoplay, lastChannelUrl) {
+        android.util.Log.d(
+            "HLineIptv",
+            "resume-check: resumedOnce=$resumedOnce autoplay=$autoplay channels=${channels.size} last=$lastChannelUrl",
+        )
         if (!resumedOnce && autoplay && channels.isNotEmpty() && lastChannelUrl != null) {
             val ch = vm.channelByUrl(lastChannelUrl)
             if (ch != null) {
@@ -115,44 +130,66 @@ private fun App() {
         }
     }
 
-    LaunchedEffect(channels) {
-        if (channels.isNotEmpty() && screen == 0 && pendingChannel == null && !resumedOnce) {
-            resumedOnce = true
-        }
-    }
-
     val qrUrl = remember {
         com.hlinetv.iptv.push.QrUtils.lanAddress()?.let { ip -> "http://$ip:${PushServer.PORT}/" }
     }
 
-    when (screen) {
-        0 -> {
-            if (channels.isEmpty() && vm.sources.collectAsState().value.isEmpty()) {
-                SetupScreen(vm, qrUrl, onAdded = { })
-            } else {
-                MainScreen(
-                    vm = vm,
-                    onPlay = { ch ->
-                        pendingChannel = ch
-                        screen = 1
-                    },
-                    onOpenSettings = { screen = 2 },
-                )
-            }
+    // The main screen stays composed underneath the player / settings so the
+    // current group, focus and scroll position survive "back".
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+    ) {
+        if (channels.isEmpty() && sources.isEmpty()) {
+            SetupScreen(vm, qrUrl, onAdded = { })
+        } else {
+            MainScreen(
+                vm = vm,
+                selectedCategory = selectedCategory,
+                onSelectCategory = { selectedCategory = it },
+                didInitialFocus = didInitialFocus,
+                onInitialFocusDone = { didInitialFocus = true },
+                restoreFocusUrl = restoreFocusUrl,
+                onPlay = { ch ->
+                    focusedChannelUrl = ch.url
+                    pendingChannel = ch
+                    screen = 1
+                },
+                onOpenSettings = { screen = 2 },
+            )
         }
-        1 -> {
+        if (screen == 1) {
             val ch = pendingChannel
             if (ch != null) {
                 PlayerScreen(
                     vm = vm,
                     startChannel = ch,
-                    onExit = {
+                    onExit = { exitUrl ->
                         PlayerManager.pause()
                         screen = 0
+                        // Return focus to the channel that was playing, and
+                        // switch back to the group that channel belongs to so
+                        // the row is composed and can take focus.
+                        restoreFocusUrl = exitUrl
+                        focusedChannelUrl = exitUrl
+                        vm.channelByUrl(exitUrl)?.let { played ->
+                            if (played.group.isNotBlank()) selectedCategory = played.group
+                        }
                     },
                 )
             }
         }
-        2 -> SettingsScreen(vm, qrUrl, onBack = { screen = 0 })
+        if (screen == 2) {
+            SettingsScreen(vm, qrUrl, onBack = {
+                screen = 0
+                restoreFocusUrl = focusedChannelUrl
+                focusedChannelUrl?.let { url ->
+                    vm.channelByUrl(url)?.let { ch ->
+                        if (ch.group.isNotBlank()) selectedCategory = ch.group
+                    }
+                }
+            })
+        }
     }
 }

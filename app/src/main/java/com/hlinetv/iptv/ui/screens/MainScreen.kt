@@ -1,9 +1,9 @@
 package com.hlinetv.iptv.ui.screens
 
+import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,15 +27,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,21 +51,31 @@ import com.hlinetv.iptv.data.Channel
 import com.hlinetv.iptv.ui.theme.AppColors
 import com.hlinetv.iptv.ui.theme.FocusShape
 
-private const val CAT_ALL = "__all__"
-private const val CAT_FAVORITES = "__fav__"
-private const val CAT_RECENT = "__recent__"
-private const val CAT_SEARCH = "__search__"
+internal const val CATEGORY_ALL = "__all__"
+private const val CATEGORY_FAVORITES = "__fav__"
+private const val CATEGORY_RECENT = "__recent__"
+private const val CATEGORY_SEARCH = "__search__"
 
 @Composable
-fun MainScreen(vm: AppViewModel, onPlay: (Channel) -> Unit, onOpenSettings: () -> Unit) {
+fun MainScreen(
+    vm: AppViewModel,
+    selectedCategory: String,
+    onSelectCategory: (String) -> Unit,
+    didInitialFocus: Boolean,
+    onInitialFocusDone: () -> Unit,
+    restoreFocusUrl: String?,
+    onPlay: (Channel) -> Unit,
+    onOpenSettings: () -> Unit,
+) {
     val channels by vm.channels.collectAsState()
     val epg by vm.epg.collectAsState()
     val favorites by vm.favorites.collectAsState()
 
-    var selectedCategory by remember { mutableStateOf(CAT_ALL) }
     var focusedChannel by remember { mutableStateOf<Channel?>(null) }
     var searchQuery by remember { mutableStateOf("") }
-    val channelFocus = remember { FocusRequester() }
+    val initialFocusRequester = remember { FocusRequester() }
+    val restoreFocusRequester = remember { FocusRequester() }
+    val categoryFocusRequester = remember { FocusRequester() }
 
     val groups = remember(channels) {
         channels.map { it.group.ifBlank { "" } }.distinctBy { it }.sortedBy { it }
@@ -70,84 +83,116 @@ fun MainScreen(vm: AppViewModel, onPlay: (Channel) -> Unit, onOpenSettings: () -
 
     val displayList = remember(channels, selectedCategory, favorites, searchQuery) {
         when (selectedCategory) {
-            CAT_ALL -> channels
-            CAT_FAVORITES -> channels.filter { favorites.contains(it.url) }
-            CAT_RECENT -> channels.filter { c ->
-                vm.recentUrls.value.contains(c.url)
-            }
-            CAT_SEARCH -> if (searchQuery.isBlank()) emptyList() else channels.filter {
+            CATEGORY_ALL -> channels
+            CATEGORY_FAVORITES -> channels.filter { favorites.contains(it.url) }
+            CATEGORY_RECENT -> channels.filter { c -> vm.recentUrls.value.contains(c.url) }
+            CATEGORY_SEARCH -> if (searchQuery.isBlank()) emptyList() else channels.filter {
                 it.name.contains(searchQuery.trim(), ignoreCase = true)
             }
             else -> channels.filter { (it.group.ifBlank { "" }) == selectedCategory }
         }
     }
 
-    // Focus the first channel row once the list has loaded.
-    LaunchedEffect(displayList.isNotEmpty()) {
-        if (displayList.isNotEmpty()) {
-            channelFocus.requestFocus()
+    // Auto-focus the first channel row exactly once, when the list first loads.
+    // Never re-trigger on category changes (that used to steal focus).
+    LaunchedEffect(channels.isNotEmpty(), didInitialFocus) {
+        if (channels.isNotEmpty() && !didInitialFocus) {
+            initialFocusRequester.requestFocus()
+            onInitialFocusDone()
+        }
+    }
+
+    // Returning from the player / settings: put focus back on the channel
+    // the user was on, in the group they were in. The requester stays attached
+    // to that row (detaching it would drop focus); it simply moves to the next
+    // restore target later.
+    LaunchedEffect(restoreFocusUrl) {
+        if (restoreFocusUrl != null) {
+            withFrameNanos { }
+            withFrameNanos { }
+            try {
+                restoreFocusRequester.requestFocus()
+            } catch (_: IllegalStateException) {
+                // Target row not composed (should not happen); keep current focus.
+            }
         }
     }
 
     LaunchedEffect(channels) {
-        if (channels.isNotEmpty() && focusedChannel == null) {
-            focusedChannel = displayList.firstOrNull()
-        }
+        if (focusedChannel == null) focusedChannel = displayList.firstOrNull()
     }
 
-    val nowMs = remember { System.currentTimeMillis() }
+    val firstChannel = displayList.firstOrNull()
 
     Row(modifier = Modifier.fillMaxSize().background(AppColors.Bg)) {
 
-        // ---- Left: categories ----
-        Column(
+        // ---- Left: categories (scrollable — playlists can have many groups) ----
+        LazyColumn(
             modifier = Modifier
                 .width(250.dp)
                 .fillMaxHeight()
                 .background(AppColors.Surface)
                 .padding(vertical = 8.dp),
         ) {
-            Text(
-                "HLine IPTV",
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
-                color = AppColors.Accent,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-            )
-            CategoryItem(
-                title = stringResource(R.string.all),
-                selected = selectedCategory == CAT_ALL,
-                onClick = { selectedCategory = CAT_ALL },
-            )
-            CategoryItem(
-                title = stringResource(R.string.favorites),
-                selected = selectedCategory == CAT_FAVORITES,
-                onClick = { selectedCategory = CAT_FAVORITES },
-            )
-            CategoryItem(
-                title = stringResource(R.string.recent),
-                selected = selectedCategory == CAT_RECENT,
-                onClick = { selectedCategory = CAT_RECENT },
-            )
-            CategoryItem(
-                title = stringResource(R.string.search),
-                selected = selectedCategory == CAT_SEARCH,
-                onClick = { selectedCategory = CAT_SEARCH },
-            )
-            Spacer(Modifier.height(8.dp))
-            groups.forEach { g ->
+            item(key = "header") {
+                Text(
+                    "HLINE LIVE",
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+                    color = AppColors.Accent,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            item(key = "all") {
+                CategoryItem(
+                    title = stringResource(R.string.all),
+                    selected = selectedCategory == CATEGORY_ALL,
+                    onClick = { onSelectCategory(CATEGORY_ALL) },
+                    focusRequester = if (selectedCategory == CATEGORY_ALL) categoryFocusRequester else null,
+                )
+            }
+            item(key = "fav") {
+                CategoryItem(
+                    title = stringResource(R.string.favorites),
+                    selected = selectedCategory == CATEGORY_FAVORITES,
+                    onClick = { onSelectCategory(CATEGORY_FAVORITES) },
+                    focusRequester = if (selectedCategory == CATEGORY_FAVORITES) categoryFocusRequester else null,
+                )
+            }
+            item(key = "recent") {
+                CategoryItem(
+                    title = stringResource(R.string.recent),
+                    selected = selectedCategory == CATEGORY_RECENT,
+                    onClick = { onSelectCategory(CATEGORY_RECENT) },
+                    focusRequester = if (selectedCategory == CATEGORY_RECENT) categoryFocusRequester else null,
+                )
+            }
+            item(key = "search") {
+                CategoryItem(
+                    title = stringResource(R.string.search),
+                    selected = selectedCategory == CATEGORY_SEARCH,
+                    onClick = { onSelectCategory(CATEGORY_SEARCH) },
+                    focusRequester = if (selectedCategory == CATEGORY_SEARCH) categoryFocusRequester else null,
+                )
+            }
+            itemsIndexed(groups, key = { _, g -> "g:$g" }) { _, g ->
                 CategoryItem(
                     title = g.ifBlank { stringResource(R.string.other_group) },
                     selected = selectedCategory == g,
-                    onClick = { selectedCategory = g },
+                    onClick = { onSelectCategory(g) },
+                    focusRequester = if (selectedCategory == g) categoryFocusRequester else null,
                 )
             }
-            Spacer(Modifier.weight(1f))
-            CategoryItem(
-                title = stringResource(R.string.settings),
-                selected = false,
-                onClick = onOpenSettings,
-            )
+            item(key = "settings") {
+                Column {
+                    Spacer(Modifier.height(12.dp))
+                    CategoryItem(
+                        title = stringResource(R.string.settings),
+                        selected = false,
+                        onClick = onOpenSettings,
+                    )
+                }
+            }
         }
 
         // ---- Middle: channels ----
@@ -157,7 +202,7 @@ fun MainScreen(vm: AppViewModel, onPlay: (Channel) -> Unit, onOpenSettings: () -
                 .fillMaxHeight()
                 .padding(8.dp),
         ) {
-            if (selectedCategory == CAT_SEARCH) {
+            if (selectedCategory == CATEGORY_SEARCH) {
                 var query by remember { mutableStateOf(searchQuery) }
                 androidx.compose.material3.OutlinedTextField(
                     value = query,
@@ -185,12 +230,13 @@ fun MainScreen(vm: AppViewModel, onPlay: (Channel) -> Unit, onOpenSettings: () -
                             channel = channel,
                             isFavorite = favorites.contains(channel.url),
                             epg = epg,
-                            nowMs = nowMs,
-                            isFirst = channel.url == displayList.firstOrNull()?.url,
-                            focusRequester = channelFocus,
+                            isFirst = channel == firstChannel,
+                            initialFocusRequester = initialFocusRequester,
+                            isRestoreTarget = channel.url == restoreFocusUrl,
+                            restoreFocusRequester = restoreFocusRequester,
                             onFocus = { focusedChannel = channel },
+                            onLeft = { runCatching { categoryFocusRequester.requestFocus() } },
                             onClick = { onPlay(channel) },
-                            onToggleFavorite = { vm.toggleFavorite(channel) },
                         )
                     }
                 }
@@ -259,13 +305,19 @@ fun MainScreen(vm: AppViewModel, onPlay: (Channel) -> Unit, onOpenSettings: () -
 }
 
 @Composable
-private fun CategoryItem(title: String, selected: Boolean, onClick: () -> Unit) {
+private fun CategoryItem(
+    title: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    focusRequester: FocusRequester? = null,
+) {
     var focused by remember { mutableStateOf(false) }
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 10.dp, vertical = 3.dp)
             .clip(FocusShape)
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onFocusChanged { state ->
                 focused = state.isFocused
                 // TiviMate-style: moving focus onto a category switches to it.
@@ -291,12 +343,13 @@ private fun ChannelRow(
     channel: Channel,
     isFavorite: Boolean,
     epg: com.hlinetv.iptv.data.EpgData?,
-    nowMs: Long,
     isFirst: Boolean,
-    focusRequester: FocusRequester,
+    initialFocusRequester: FocusRequester,
+    isRestoreTarget: Boolean,
+    restoreFocusRequester: FocusRequester,
     onFocus: () -> Unit,
+    onLeft: () -> Unit,
     onClick: () -> Unit,
-    onToggleFavorite: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
     Row(
@@ -304,10 +357,24 @@ private fun ChannelRow(
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 3.dp)
             .clip(FocusShape)
-            .then(if (isFirst) Modifier.focusRequester(focusRequester) else Modifier)
+            .then(if (isFirst) Modifier.focusRequester(initialFocusRequester) else Modifier)
+            .then(if (isRestoreTarget) Modifier.focusRequester(restoreFocusRequester) else Modifier)
             .onFocusChanged { state ->
                 focused = state.isFocused
                 if (state.isFocused) onFocus()
+            }
+            .onPreviewKeyEvent { e ->
+                // LEFT always returns to the category the user came from.
+                // Must intercept on KeyDown: the default focus search happens
+                // on KeyDown and would move focus to a neighbouring category.
+                if (e.type == KeyEventType.KeyDown &&
+                    e.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_DPAD_LEFT
+                ) {
+                    onLeft()
+                    true
+                } else {
+                    false
+                }
             }
             .background(if (focused) AppColors.SurfaceHigh else Color.Transparent)
             .then(
@@ -340,7 +407,7 @@ private fun ChannelRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            val now = epg?.nowNext(channel, nowMs)?.first
+            val now = epg?.nowNext(channel, System.currentTimeMillis())?.first
             if (now != null) {
                 Text(
                     now.title,

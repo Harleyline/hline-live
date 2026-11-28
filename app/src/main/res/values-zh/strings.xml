@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">HLine IPTV</string>
-    <string name="setup_title">欢迎来到 HLine IPTV</string>
+    <string name="app_name">HLINE LIVE</string>
+    <string name="setup_title">欢迎来到 HLINE LIVE</string>
     <string name="setup_hint">添加一个 M3U 播放列表即可开始</string>
     <string name="scan_qr">扫码添加</string>
     <string name="scan_hint">用手机扫描二维码，\n在网页里粘贴播放列表地址并推送到电视</string>
@@ -32,7 +32,7 @@
     <string name="source_add_failed">播放列表加载失败</string>
     <string name="invalid_url">地址无效</string>
     <string name="no_channels">还没有频道。请先在设置里添加播放列表。</string>
-    <string name="phone_page_title">HLine IPTV · 添加播放列表</string>
+    <string name="phone_page_title">HLINE LIVE · 添加播放列表</string>
     <string name="phone_playlist_url">M3U 播放列表地址</string>
     <string name="phone_epg_url">EPG 节目单地址（可选）</string>
     <string name="phone_playlist_name">播放列表名称（可选）</string>

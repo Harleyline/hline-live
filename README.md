@@ -1,8 +1,10 @@
-# HLine IPTV
+# HLINE LIVE
+
+![HLINE LIVE](docs/hline-live-logo.png)
 
 TiviMate 风格的安卓电视（Android TV）IPTV 播放器：干净、无广告，遥控器友好。
 
-**HLine IPTV — a clean, TiviMate-style IPTV player for Android TV with M3U playlists, YouTube live channels and QR-code based setup.**
+**HLINE LIVE — a clean, TiviMate-style IPTV player for Android TV with M3U playlists, YouTube live channels and QR-code based setup.**
 
 ## 功能
 
@@ -39,7 +41,7 @@ export JAVA_HOME=<jdk-17>
 
 ```bash
 adb connect <TV-IP>:5555
-adb install -r hline-iptv-1.0.0.apk
+adb install -r hline-live-1.0.4.apk
 ```
 
 ## 技术栈

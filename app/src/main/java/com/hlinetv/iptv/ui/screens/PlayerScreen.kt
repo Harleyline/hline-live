@@ -7,7 +7,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.ui.composed
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -56,7 +59,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
-fun PlayerScreen(vm: AppViewModel, startChannel: Channel, onExit: () -> Unit) {
+fun PlayerScreen(vm: AppViewModel, startChannel: Channel, onExit: (String) -> Unit) {
     val context = LocalContext.current
     val channels by vm.channels.collectAsState()
     val epg by vm.epg.collectAsState()
@@ -66,6 +69,10 @@ fun PlayerScreen(vm: AppViewModel, startChannel: Channel, onExit: () -> Unit) {
     var showInfo by remember { mutableStateOf(true) }
     var numberBuffer by remember { mutableStateOf("") }
     var playError by remember { mutableStateOf(false) }
+    val playerFocus = remember { FocusRequester() }
+
+    // Take focus so remote keys are handled here, not by the list underneath.
+    LaunchedEffect(Unit) { playerFocus.requestFocus() }
 
     fun playChannel(ch: Channel) {
         current = ch
@@ -73,8 +80,9 @@ fun PlayerScreen(vm: AppViewModel, startChannel: Channel, onExit: () -> Unit) {
         showInfo = true
     }
 
-    // Playback follows [current]; recording happens in the view model.
+    // Playback follows [current]; remember it as last channel / recent.
     LaunchedEffect(current) {
+        vm.recordPlayback(current)
         playError = false
         val ok = PlayerManager.play(current) { }
         if (!ok) playError = true
@@ -88,11 +96,13 @@ fun PlayerScreen(vm: AppViewModel, startChannel: Channel, onExit: () -> Unit) {
         }
     }
 
-    BackHandler(onBack = onExit)
+    BackHandler(onBack = { onExit(current.url) })
 
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .focusRequester(playerFocus)
+            .focusable()
             .background(Color.Black)
             .onPreviewKeyEvent { e ->
                 if (e.type != KeyEventType.KeyUp) return@onPreviewKeyEvent false

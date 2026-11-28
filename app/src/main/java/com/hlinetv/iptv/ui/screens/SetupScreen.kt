@@ -56,7 +56,7 @@ fun SetupScreen(vm: AppViewModel, qrUrl: String?, onAdded: () -> Unit) {
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            Text("HLine IPTV", color = AppColors.Accent, fontSize = 44.sp)
+            Text("HLINE LIVE", color = AppColors.Accent, fontSize = 44.sp)
             Text(
                 androidx.compose.ui.res.stringResource(com.hlinetv.iptv.R.string.setup_title),
                 color = AppColors.TextPrimary,

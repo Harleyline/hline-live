@@ -13,5 +13,5 @@ dependencyResolutionManagement {
         maven("https://jitpack.io")
     }
 }
-rootProject.name = "hline-iptv"
+rootProject.name = "hline-live"
 include(":app")

@@ -71,6 +71,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _channels.value = merged
         viewModelScope.launch {
             prefsStore.flow.collect { p ->
+                android.util.Log.d(
+                    "HLineIptv",
+                    "prefs: epg=${p.epgUrl} autoplay=${p.autoplayLast} last=${p.lastChannel} favs=${p.favorites.size} recent=${p.recentUrls.size}",
+                )
                 _epgUrl.value = p.epgUrl
                 _autoplayLast.value = p.autoplayLast
                 _favorites.value = p.favorites

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">HLine IPTV</string>
-    <string name="setup_title">Welcome to HLine IPTV</string>
+    <string name="app_name">HLINE LIVE</string>
+    <string name="setup_title">Welcome to HLINE LIVE</string>
     <string name="setup_hint">Add an M3U playlist to get started</string>
     <string name="scan_qr">Scan to add</string>
     <string name="scan_hint">Scan the QR code with your phone,\npaste your playlist URL on the page and send it to TV</string>
@@ -32,7 +32,7 @@
     <string name="source_add_failed">Failed to load playlist</string>
     <string name="invalid_url">Invalid URL</string>
     <string name="no_channels">No channels. Add a playlist in Settings.</string>
-    <string name="phone_page_title">HLine IPTV - Add playlist</string>
+    <string name="phone_page_title">HLINE LIVE - Add playlist</string>
     <string name="phone_playlist_url">M3U playlist URL</string>
     <string name="phone_epg_url">EPG URL (optional)</string>
     <string name="phone_playlist_name">Playlist name (optional)</string>

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">HLine IPTV</string>
-    <string name="setup_title">歡迎來到 HLine IPTV</string>
+    <string name="app_name">HLINE LIVE</string>
+    <string name="setup_title">歡迎來到 HLINE LIVE</string>
     <string name="setup_hint">新增一個 M3U 播放清單即可開始</string>
     <string name="scan_qr">掃碼新增</string>
     <string name="scan_hint">用手機掃描 QR Code，\n在網頁裡貼上播放清單網址並推送到電視</string>
@@ -32,7 +32,7 @@
     <string name="source_add_failed">播放清單載入失敗</string>
     <string name="invalid_url">網址無效</string>
     <string name="no_channels">還沒有頻道。請先在設定裡新增播放清單。</string>
-    <string name="phone_page_title">HLine IPTV · 新增播放清單</string>
+    <string name="phone_page_title">HLINE LIVE · 新增播放清單</string>
     <string name="phone_playlist_url">M3U 播放清單網址</string>
     <string name="phone_epg_url">EPG 節目單網址（可選）</string>
     <string name="phone_playlist_name">播放清單名稱（可選）</string>

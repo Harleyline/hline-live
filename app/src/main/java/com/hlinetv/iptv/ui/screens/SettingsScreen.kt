@@ -3,6 +3,7 @@ package com.hlinetv.iptv.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.ui.composed
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -56,10 +57,20 @@ fun SettingsScreen(vm: AppViewModel, qrUrl: String?, onBack: () -> Unit) {
     var editingEpg by remember { mutableStateOf(false) }
     var epgInput by remember { mutableStateOf(epgUrl) }
     val focusRequester = remember { FocusRequester() }
+    val settingsFocus = remember { FocusRequester() }
+
+    // Take focus so remote keys are handled here, not by the main screen below.
+    LaunchedEffect(Unit) { settingsFocus.requestFocus() }
 
     BackHandler(onBack = onBack)
 
-    Box(Modifier.fillMaxSize().background(AppColors.Bg)) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .focusRequester(settingsFocus)
+            .focusable()
+            .background(AppColors.Bg)
+    ) {
         if (showQr) {
             BackHandler(onBack = { showQr = false })
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

@@ -7,3 +7,7 @@ local.properties
 captures/
 .externalNativeBuild/
 .cxx/
+
+# signed APKs are release assets, not source
+*.apk
+*.idsig
