@@ -158,17 +158,11 @@ fun SettingsScreen(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = "HLine LIVE",
-                        color = AppColors.TextPrimary,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 8.dp),
-                    )
-                    Text(
                         text = "设置中心 · v${BuildConfig.VERSION_NAME}",
-                        color = AppColors.TextMuted,
-                        fontSize = 11.sp,
-                        modifier = Modifier.padding(start = 8.dp, bottom = 14.dp),
+                        color = AppColors.TextSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(start = 8.dp, bottom = 12.dp),
                     )
 
                     SettingsTab.entries.forEach { tab ->
@@ -320,29 +314,6 @@ fun SettingsScreen(
                                             },
                                         )
                                     }
-                                }
-                                item(key = "quick_hdr") {
-                                    Text(
-                                        text = "快捷开关（无需切页）",
-                                        color = AppColors.TextMuted,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp, start = 4.dp),
-                                    )
-                                }
-                                item(key = "quick_autoplay") {
-                                    CompactToggleRow(
-                                        title = stringResource(R.string.autoplay_last),
-                                        checked = autoplay,
-                                        onToggle = { vm.setAutoplayLast(!autoplay) },
-                                    )
-                                }
-                                item(key = "quick_epg_mode") {
-                                    CompactToggleRow(
-                                        title = stringResource(R.string.show_epg_timeline),
-                                        checked = showEpgTimeline,
-                                        onToggle = { vm.setShowEpgTimeline(!showEpgTimeline) },
-                                    )
                                 }
                             }
 
