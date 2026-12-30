@@ -145,27 +145,43 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        if (wasPlayingBeforeStop && PlayerManager.currentChannel != null) {
-            PlayerManager.resume()
+        if (wasPlayingBeforeStop) {
             wasPlayingBeforeStop = false
+            PlayerManager.resumeFromBackground(this)
         }
     }
 
     override fun onResume() {
         super.onResume()
+        if (wasPlayingBeforeStop) {
+            wasPlayingBeforeStop = false
+            PlayerManager.resumeFromBackground(this)
+        }
         startPushServer()
     }
 
     override fun onPause() {
         pushServer?.stop()
         pushServer = null
+        // 退后台或关闭页面时在 onPause 第一时间静音并停播，避免按 Home 或退出后仍有声音残留
+        if (isFinishing) {
+            wasPlayingBeforeStop = false
+            PlayerManager.release()
+        } else if (PlayerManager.currentChannel != null) {
+            wasPlayingBeforeStop = true
+            PlayerManager.pause()
+        }
         super.onPause()
     }
 
     override fun onStop() {
-        if (PlayerManager.currentChannel != null) {
+        if (isFinishing) {
+            wasPlayingBeforeStop = false
+            PlayerManager.release()
+        } else if (PlayerManager.currentChannel != null) {
             wasPlayingBeforeStop = true
-            PlayerManager.pause()
+            // 按 Home 退到后台时彻底释放硬解码器，防止抢占 HLine Home 航拍壁纸解码器
+            PlayerManager.suspendToBackground()
         }
         super.onStop()
     }
@@ -240,8 +256,8 @@ private fun App() {
 
     LaunchedEffect(sleepExpiredEvents) {
         if (sleepExpiredEvents > 0) {
-            PlayerManager.stop()
-            (context as? Activity)?.finish()
+            PlayerManager.release()
+            (context as? Activity)?.finishAndRemoveTask()
         }
     }
     var lastCrashLog by remember {
@@ -585,8 +601,8 @@ private fun App() {
                 showLittleTv = true,
                 onConfirm = {
                     showExitConfirm = false
-                    PlayerManager.stop()
-                    (context as? Activity)?.finish()
+                    PlayerManager.release()
+                    (context as? Activity)?.finishAndRemoveTask()
                 },
                 onDismiss = { showExitConfirm = false },
             )

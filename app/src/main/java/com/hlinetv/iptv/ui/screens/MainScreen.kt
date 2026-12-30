@@ -139,7 +139,7 @@ internal const val PREVIEW_HEIGHT_DP = 117
 internal const val PREVIEW_HEADER_HEIGHT_DP = 133
 
 // EPG Timeline OFF (Theatre Clean Mode) geometry
-internal const val THEATRE_RIGHT_PAD_DP = 20
+internal const val THEATRE_RIGHT_PAD_DP = 14
 internal const val THEATRE_TOP_PAD_DP = 14
 internal const val THEATRE_TOP_BAR_DP = 28
 internal const val THEATRE_TOP_GAP_DP = 10
@@ -848,7 +848,7 @@ fun MainScreen(
                 // ========== 第三阶（最顶层抬升）：右侧全高影院大平面（#263044） ==========
                 Box(
                     modifier = Modifier
-                        .width(pipW + THEATRE_RIGHT_PAD_DP.dp)
+                        .width(pipW + (THEATRE_RIGHT_PAD_DP * 2).dp)
                         .fillMaxHeight()
                         .background(AppColors.RightDeckBg),
                 ) {
@@ -865,8 +865,8 @@ fun MainScreen(
                             .fillMaxSize()
                             .padding(
                                 top = THEATRE_TOP_PAD_DP.dp,
-                                start = 14.dp,
-                                end = 14.dp,
+                                start = THEATRE_RIGHT_PAD_DP.dp,
+                                end = THEATRE_RIGHT_PAD_DP.dp,
                                 bottom = 14.dp,
                             ),
                     ) {
@@ -909,10 +909,11 @@ fun MainScreen(
 
                     Spacer(Modifier.height(THEATRE_TOP_GAP_DP.dp))
 
-                    // 16:9 Live Preview Frame（无线框，柔和投影）
+                    // 16:9 Live Preview Frame（与下方卡片左右严格对齐，柔和投影）
                     Box(
                         modifier = Modifier
-                            .size(width = pipW, height = pipH)
+                            .fillMaxWidth()
+                            .height(pipH)
                             .shadow(elevation = 10.dp, shape = RoundedCornerShape(12.dp), ambientColor = Color.Black, spotColor = Color.Black)
                             .clip(RoundedCornerShape(12.dp))
                             .background(

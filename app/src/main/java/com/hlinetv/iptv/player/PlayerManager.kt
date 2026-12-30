@@ -94,6 +94,11 @@ object PlayerManager {
     var currentChannel: Channel? = null
         private set
 
+    @Volatile
+    private var backgroundChannel: Channel? = null
+    @Volatile
+    private var backgroundLineIndex: Int = 0
+
     @Volatile private var activeCleanUrl: String = ""
     @Volatile private var activeStreamUserAgent: String? = null
     @Volatile private var activeStreamCookie: String? = null
@@ -402,6 +407,7 @@ object PlayerManager {
                 builder.setMimeType(MimeTypes.APPLICATION_MPD)
             }
             p.setMediaItem(builder.build())
+            p.volume = 1f
             p.prepare()
             p.playWhenReady = true
         } catch (t: Throwable) {
@@ -465,21 +471,74 @@ object PlayerManager {
     }
 
     fun pause() {
-        player?.playWhenReady = false
+        // 取消正在进行的切台/静默重试协程，防止退后台后 120ms 回调再次拉起播放出声
+        playSeq.incrementAndGet()
+        playJob?.cancel()
+        retryJob?.cancel()
+        player?.let { p ->
+            p.volume = 0f
+            p.playWhenReady = false
+            p.pause()
+        }
     }
 
     fun resume() {
         if (_activeEngine.value == ActiveEngine.EXO) {
-            player?.playWhenReady = true
+            player?.let { p ->
+                p.volume = 1f
+                p.playWhenReady = true
+            }
+        }
+    }
+
+    /**
+     * 退到后台（例如按 Home 键回到 HLine Home 桌面）时彻底释放 ExoPlayer 与硬件解码器，
+     * 既杜绝后台声音残留，也避免在单解码器电视上抢占桌面航拍壁纸的硬件解码器。
+     */
+    fun suspendToBackground() {
+        val ch = currentChannel
+        val line = _activeLineIndex.value
+        backgroundChannel = ch
+        backgroundLineIndex = line
+        playSeq.incrementAndGet()
+        playJob?.cancel()
+        retryJob?.cancel()
+        player?.let { p ->
+            p.volume = 0f
+            p.playWhenReady = false
+            p.removeListener(listener)
+            p.stop()
+            p.release()
+        }
+        player = null
+        _playerVersion.value++
+    }
+
+    /**
+     * 从后台重新切回前台时自动恢复上次正在播放的频道。
+     */
+    fun resumeFromBackground(context: Context) {
+        val ch = backgroundChannel
+        if (ch != null) {
+            val line = backgroundLineIndex
+            backgroundChannel = null
+            play(context, ch, lineIndex = line)
+        } else {
+            resume()
         }
     }
 
     fun stop() {
+        backgroundChannel = null
         playSeq.incrementAndGet()
         playJob?.cancel()
         retryJob?.cancel()
-        player?.stop()
-        player?.clearMediaItems()
+        player?.let { p ->
+            p.volume = 0f
+            p.playWhenReady = false
+            p.stop()
+            p.clearMediaItems()
+        }
         currentChannel = null
         exoFailNotes.clear()
         activeCleanUrl = ""
@@ -497,11 +556,17 @@ object PlayerManager {
     }
 
     fun release() {
+        backgroundChannel = null
         playSeq.incrementAndGet()
         playJob?.cancel()
         retryJob?.cancel()
-        player?.removeListener(listener)
-        player?.release()
+        player?.let { p ->
+            p.volume = 0f
+            p.playWhenReady = false
+            p.removeListener(listener)
+            p.stop()
+            p.release()
+        }
         player = null
         currentChannel = null
         exoFailNotes.clear()
