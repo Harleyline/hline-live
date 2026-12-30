@@ -1,11 +1,15 @@
 package com.hlinetv.iptv.ui.screens
 
+import android.graphics.Bitmap
+import android.view.KeyEvent as AndroidKeyEvent
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -14,19 +18,19 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -39,36 +43,49 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.platform.LocalContext
 import com.hlinetv.iptv.AppViewModel
 import com.hlinetv.iptv.BuildConfig
 import com.hlinetv.iptv.R
 import com.hlinetv.iptv.data.AppUpdater
 import com.hlinetv.iptv.data.PlaylistSource
 import com.hlinetv.iptv.data.UpdateState
+import com.hlinetv.iptv.push.QrUtils
 import com.hlinetv.iptv.ui.components.HLineLoadingIndicator
-import com.hlinetv.iptv.ui.components.QrPanel
 import com.hlinetv.iptv.ui.components.TvActionButton
 import com.hlinetv.iptv.ui.components.TvConfirmOverlay
 import com.hlinetv.iptv.ui.components.tvClickable
 import com.hlinetv.iptv.ui.theme.AppColors
 import com.hlinetv.iptv.ui.theme.AppMotion
-import com.hlinetv.iptv.ui.theme.CardShape
 import com.hlinetv.iptv.ui.theme.FocusShape
 import com.hlinetv.iptv.ui.theme.PillShape
 
+private enum class SettingsTab(val label: String) {
+    SOURCES("直播源管理"),
+    EPG("节目单 EPG"),
+    PLAYBACK("播放与界面"),
+    ABOUT("关于与更新"),
+}
+
+/**
+ * 方案 A · 三栏电视原生紧凑设置中心：
+ * 左栏（分类导航） + 中栏（紧凑设置卡片组） + 右栏（常驻手机扫码推源 + 一键检查更新）
+ */
 @Composable
 fun SettingsScreen(
     vm: AppViewModel,
@@ -77,6 +94,7 @@ fun SettingsScreen(
 ) {
     val sources by vm.sources.collectAsState()
     val counts by vm.sourceChannelCounts.collectAsState()
+    val totalChannels by vm.channels.collectAsState()
     val epgUrl by vm.epgUrl.collectAsState()
     val epg by vm.epg.collectAsState()
     val autoplay by vm.autoplayLast.collectAsState()
@@ -86,7 +104,7 @@ fun SettingsScreen(
     val updateState by AppUpdater.state.collectAsState()
     val context = LocalContext.current
 
-    var showQr by remember { mutableStateOf(false) }
+    var activeTab by remember { mutableStateOf(SettingsTab.SOURCES) }
     var editingEpg by remember { mutableStateOf(false) }
     var epgInput by remember { mutableStateOf(epgUrl) }
     var addingUrl by remember { mutableStateOf(false) }
@@ -94,304 +112,541 @@ fun SettingsScreen(
     var newSourceName by remember { mutableStateOf("") }
     var pendingDelete by remember { mutableStateOf<PlaylistSource?>(null) }
 
-    val firstFocus = remember { FocusRequester() }
+    val tabRequesters = remember { SettingsTab.entries.associateWith { FocusRequester() } }
+    val contentFirstFocus = remember { FocusRequester() }
+    val updateCardFocus = remember { FocusRequester() }
     val modalInputFocus = remember { FocusRequester() }
 
-    LaunchedEffect(showQr, editingEpg, addingUrl, pendingDelete) {
-        if (!showQr && !editingEpg && !addingUrl && pendingDelete == null) {
+    val hasModal = editingEpg || addingUrl || pendingDelete != null
+
+    LaunchedEffect(hasModal) {
+        if (!hasModal) {
             withFrameNanos { }
-            runCatching { firstFocus.requestFocus() }
+            runCatching { tabRequesters.getValue(activeTab).requestFocus() }
         }
     }
 
-    BackHandler(enabled = !showQr && !editingEpg && !addingUrl && pendingDelete == null, onBack = onBack)
+    BackHandler(enabled = !hasModal, onBack = onBack)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(AppColors.BgTop, AppColors.Bg))),
-        contentAlignment = Alignment.TopCenter,
+            .background(AppColors.Bg),
     ) {
-        LazyColumn(
+        Row(
             modifier = Modifier
-                .widthIn(max = 660.dp)
-                .fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 32.dp, vertical = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp),
+                .fillMaxSize()
+                .padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item(key = "header") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+            // ==================== 左栏：分类导航（底层 #0C131D） ====================
+            Column(
+                modifier = Modifier
+                    .width(188.dp)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(AppColors.RailBg)
+                    .padding(horizontal = 12.dp, vertical = 16.dp)
+                    .onPreviewKeyEvent { e ->
+                        if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_DPAD_RIGHT) {
+                            runCatching { contentFirstFocus.requestFocus() }
+                            true
+                        } else false
+                    },
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = stringResource(R.string.settings),
+                        text = "HLine LIVE",
                         color = AppColors.TextPrimary,
-                        fontSize = 22.sp,
+                        fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp),
                     )
                     Text(
-                        text = "HLine LIVE v${BuildConfig.VERSION_NAME}",
+                        text = "设置中心 · v${BuildConfig.VERSION_NAME}",
                         color = AppColors.TextMuted,
-                        fontSize = 13.sp,
+                        fontSize = 11.sp,
+                        modifier = Modifier.padding(start = 8.dp, bottom = 14.dp),
                     )
-                }
-            }
 
-            item(key = "sec_add") {
-                SectionHeader(stringResource(R.string.sources))
-            }
-            item(key = "row_qr") {
-                SettingsRow(
-                    title = stringResource(R.string.scan_qr),
-                    subtitle = stringResource(R.string.qr_server_hint),
-                    focusRequester = firstFocus,
-                    onClick = { showQr = true },
-                )
-            }
-            item(key = "row_manual") {
-                SettingsRow(
-                    title = stringResource(R.string.manual_add),
-                    subtitle = stringResource(R.string.manual_add_desc),
-                    onClick = {
-                        newSourceUrl = ""
-                        newSourceName = ""
-                        addingUrl = true
-                    },
-                )
-            }
-
-            items(sources, key = { "src:${it.id}" }) { src ->
-                val count = counts[src.id] ?: 0
-                SettingsRow(
-                    title = src.name,
-                    subtitle = src.url,
-                    onClick = { pendingDelete = src },
-                    trailing = { focused ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(PillShape)
-                                    .background(
-                                        if (focused) AppColors.FocusText.copy(alpha = 0.12f)
-                                        else AppColors.SurfaceHigh
-                                    )
-                                    .padding(horizontal = 10.dp, vertical = 4.dp),
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.channels_count, count),
-                                    color = if (focused) AppColors.FocusText else AppColors.TextSecondary,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                )
-                            }
-                            Text(
-                                text = stringResource(R.string.remove),
-                                color = if (focused) AppColors.Danger else Color(0xFFFF7B7F),
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                    },
-                )
-            }
-
-            if (sources.isNotEmpty()) {
-                item(key = "row_refresh") {
-                    Row(
-                        modifier = Modifier.padding(top = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        TvActionButton(
-                            text = if (refreshing) stringResource(R.string.loading)
-                            else stringResource(R.string.refresh),
-                            onClick = { vm.refreshAll() },
-                            enabled = !refreshing,
-                            primary = true,
+                    SettingsTab.entries.forEach { tab ->
+                        SettingsTabRow(
+                            label = tab.label,
+                            selected = activeTab == tab,
+                            focusRequester = tabRequesters.getValue(tab),
+                            onFocused = { activeTab = tab },
+                            onClick = {
+                                activeTab = tab
+                                runCatching { contentFirstFocus.requestFocus() }
+                            },
                         )
                     }
                 }
-            }
 
-            item(key = "sec_epg") {
-                SectionHeader(stringResource(R.string.epg_url))
-            }
-            item(key = "row_epg") {
-                val epgStat = when {
-                    epgRefreshing -> stringResource(R.string.loading)
-                    epg != null -> stringResource(R.string.epg_loaded_stat, epg!!.channelCount)
-                    epgUrl.isBlank() -> stringResource(R.string.epg_not_set)
-                    else -> epgUrl
-                }
-                SettingsRow(
-                    title = if (epgUrl.isBlank()) stringResource(R.string.epg_url) else epgUrl,
-                    subtitle = epgStat,
-                    onClick = {
-                        epgInput = epgUrl
-                        editingEpg = true
-                    },
-                )
-            }
-            if (epgUrl.isNotBlank()) {
-                item(key = "row_epg_refresh") {
-                    Row(modifier = Modifier.padding(top = 6.dp)) {
-                        TvActionButton(
-                            text = if (epgRefreshing) stringResource(R.string.loading)
-                            else stringResource(R.string.refresh_epg),
-                            onClick = { vm.loadEpg(epgUrl, silent = false) },
-                            enabled = !epgRefreshing,
-                        )
-                    }
-                }
-            }
-
-            item(key = "sec_prefs") {
-                SectionHeader(stringResource(R.string.preferences))
-            }
-            item(key = "row_epg_timeline") {
-                SettingsRow(
-                    title = stringResource(R.string.show_epg_timeline),
-                    subtitle = if (showEpgTimeline) stringResource(R.string.epg_timeline_on_desc)
-                    else stringResource(R.string.epg_timeline_off_desc),
-                    onClick = { vm.setShowEpgTimeline(!showEpgTimeline) },
-                    trailing = {
-                        Switch(
-                            checked = showEpgTimeline,
-                            onCheckedChange = null,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
-                                checkedTrackColor = AppColors.Accent,
-                                uncheckedThumbColor = AppColors.TextSecondary,
-                                uncheckedTrackColor = AppColors.SurfaceHigh,
-                            ),
-                        )
-                    },
-                )
-            }
-            item(key = "row_autoplay") {
-                SettingsRow(
-                    title = stringResource(R.string.autoplay_last),
-                    subtitle = null,
-                    onClick = { vm.setAutoplayLast(!autoplay) },
-                    trailing = {
-                        Switch(
-                            checked = autoplay,
-                            onCheckedChange = null,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
-                                checkedTrackColor = AppColors.Accent,
-                                uncheckedThumbColor = AppColors.TextSecondary,
-                                uncheckedTrackColor = AppColors.SurfaceHigh,
-                            ),
-                        )
-                    },
+                Text(
+                    text = "按返回键回到直播",
+                    color = AppColors.TextMuted,
+                    fontSize = 11.sp,
+                    modifier = Modifier.padding(horizontal = 8.dp),
                 )
             }
 
-            item(key = "sec_about") {
-                SectionHeader(stringResource(R.string.about))
-            }
-            item(key = "row_update") {
-                val uState = updateState
-                val updateSubtitle = when (uState) {
-                    is UpdateState.Idle -> stringResource(R.string.update_current_ver, BuildConfig.VERSION_NAME)
-                    is UpdateState.Checking -> stringResource(R.string.update_checking)
-                    is UpdateState.UpToDate -> stringResource(R.string.update_up_to_date, uState.current)
-                    is UpdateState.Available -> stringResource(R.string.update_available, uState.latestVersion)
-                    is UpdateState.Downloading -> stringResource(R.string.update_downloading, uState.progress)
-                    is UpdateState.Error -> stringResource(R.string.update_failed)
-                }
-                SettingsRow(
-                    title = stringResource(R.string.check_update),
-                    subtitle = updateSubtitle,
-                    onClick = {
-                        when (uState) {
-                            is UpdateState.Available -> AppUpdater.downloadAndInstall(context, uState)
-                            is UpdateState.Checking, is UpdateState.Downloading -> Unit
-                            else -> AppUpdater.checkForUpdate()
-                        }
-                    },
-                    trailing = { focused ->
-                        when (uState) {
-                            is UpdateState.Checking, is UpdateState.Downloading -> {
-                                HLineLoadingIndicator(
-                                    size = 24.dp,
-                                    bodyColor = if (focused) AppColors.FocusText else Color.White,
-                                    screenColor = if (focused) AppColors.FocusPill else AppColors.Bg,
-                                    accentColor = if (focused) AppColors.Accent else AppColors.AccentBright,
-                                )
-                            }
-                            is UpdateState.Available -> {
-                                Text(
-                                    text = stringResource(R.string.update_install_now),
-                                    color = if (focused) AppColors.FocusText else AppColors.AccentBright,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
-                            else -> {
-                                Text(
-                                    text = "v${BuildConfig.VERSION_NAME}",
-                                    color = if (focused) AppColors.FocusText.copy(alpha = 0.7f) else AppColors.TextMuted,
-                                    fontSize = 13.sp,
-                                )
-                            }
-                        }
-                    },
-                )
-            }
-
-            item(key = "bottom_spacer") {
-                Spacer(Modifier.height(24.dp))
-            }
-        }
-
-        if (showQr) {
-            BackHandler { showQr = false }
-        }
-        AnimatedVisibility(
-            visible = showQr,
-            enter = fadeIn(AppMotion.fastTween()),
-            exit = fadeOut(AppMotion.fastTween()),
-        ) {
+            // ==================== 中栏：紧凑设置组（中层 #192536） ====================
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .background(AppColors.Scrim),
-                contentAlignment = Alignment.Center,
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(AppColors.ListPanelBg)
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                    .onPreviewKeyEvent { e ->
+                        if (e.type == KeyEventType.KeyDown) {
+                            when (e.nativeKeyEvent.keyCode) {
+                                AndroidKeyEvent.KEYCODE_DPAD_LEFT -> {
+                                    runCatching { tabRequesters.getValue(activeTab).requestFocus() }
+                                    true
+                                }
+                                AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                    runCatching { updateCardFocus.requestFocus() }
+                                    true
+                                }
+                                else -> false
+                            }
+                        } else false
+                    },
+            ) {
+                AnimatedContent(
+                    targetState = activeTab,
+                    transitionSpec = {
+                        fadeIn(AppMotion.fastTween()) togetherWith fadeOut(AppMotion.fastTween())
+                    },
+                    label = "settingsTabContent",
+                ) { tab ->
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        when (tab) {
+                            SettingsTab.SOURCES -> {
+                                item(key = "hdr_src") {
+                                    PanelHeader(
+                                        title = "直播源管理",
+                                        badge = "共 ${totalChannels.size} 频道",
+                                    )
+                                }
+                                items(sources, key = { "src:${it.id}" }) { src ->
+                                    val count = counts[src.id] ?: 0
+                                    val isFirst = sources.firstOrNull()?.id == src.id
+                                    CompactSettingRow(
+                                        title = src.name,
+                                        subtitle = src.url,
+                                        focusRequester = if (isFirst) contentFirstFocus else null,
+                                        onClick = { pendingDelete = src },
+                                        trailing = { focused ->
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(PillShape)
+                                                        .background(
+                                                            if (focused) Color(0x2EFFFFFF) else AppColors.SurfaceHigh
+                                                        )
+                                                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                                                ) {
+                                                    Text(
+                                                        text = "${count} 台",
+                                                        color = if (focused) Color.White else AppColors.TextSecondary,
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.Medium,
+                                                    )
+                                                }
+                                                Text(
+                                                    text = stringResource(R.string.remove),
+                                                    color = if (focused) Color(0xFFFFD0D2) else Color(0xFFFF7B7F),
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                )
+                                            }
+                                        },
+                                    )
+                                }
+                                item(key = "add_manual") {
+                                    CompactSettingRow(
+                                        title = stringResource(R.string.manual_add),
+                                        subtitle = stringResource(R.string.manual_add_desc),
+                                        focusRequester = if (sources.isEmpty()) contentFirstFocus else null,
+                                        onClick = {
+                                            newSourceUrl = ""
+                                            newSourceName = ""
+                                            addingUrl = true
+                                        },
+                                        trailing = { focused ->
+                                            Text(
+                                                text = "添加 ›",
+                                                color = if (focused) Color.White else AppColors.AccentBright,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Medium,
+                                            )
+                                        },
+                                    )
+                                }
+                                if (sources.isNotEmpty()) {
+                                    item(key = "refresh_all") {
+                                        CompactSettingRow(
+                                            title = if (refreshing) "正在同步最新直播源…" else "立即刷新全部订阅源",
+                                            subtitle = "后台同步最新频道列表与高清台标",
+                                            onClick = { if (!refreshing) vm.refreshAll() },
+                                            trailing = { focused ->
+                                                if (refreshing) {
+                                                    HLineLoadingIndicator(
+                                                        size = 20.dp,
+                                                        bodyColor = Color.White,
+                                                        screenColor = if (focused) AppColors.FocusPill else AppColors.Bg,
+                                                        accentColor = AppColors.AccentBright,
+                                                    )
+                                                } else {
+                                                    Text(
+                                                        text = "刷新",
+                                                        color = if (focused) Color.White else AppColors.AccentBright,
+                                                        fontSize = 12.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                    )
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
+                                item(key = "quick_hdr") {
+                                    Text(
+                                        text = "快捷开关（无需切页）",
+                                        color = AppColors.TextMuted,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp, start = 4.dp),
+                                    )
+                                }
+                                item(key = "quick_autoplay") {
+                                    CompactToggleRow(
+                                        title = stringResource(R.string.autoplay_last),
+                                        checked = autoplay,
+                                        onToggle = { vm.setAutoplayLast(!autoplay) },
+                                    )
+                                }
+                                item(key = "quick_epg_mode") {
+                                    CompactToggleRow(
+                                        title = stringResource(R.string.show_epg_timeline),
+                                        checked = showEpgTimeline,
+                                        onToggle = { vm.setShowEpgTimeline(!showEpgTimeline) },
+                                    )
+                                }
+                            }
+
+                            SettingsTab.EPG -> {
+                                item(key = "hdr_epg") {
+                                    PanelHeader(
+                                        title = "节目单 EPG",
+                                        badge = if (epg != null) "${epg!!.channelCount} 频道已载入" else "未配置",
+                                    )
+                                }
+                                item(key = "epg_url") {
+                                    val epgStat = when {
+                                        epgRefreshing -> stringResource(R.string.loading)
+                                        epg != null -> stringResource(R.string.epg_loaded_stat, epg!!.channelCount)
+                                        epgUrl.isBlank() -> stringResource(R.string.epg_not_set)
+                                        else -> epgUrl
+                                    }
+                                    CompactSettingRow(
+                                        title = if (epgUrl.isBlank()) "配置 EPG 节目单地址" else epgUrl,
+                                        subtitle = epgStat,
+                                        focusRequester = contentFirstFocus,
+                                        onClick = {
+                                            epgInput = epgUrl
+                                            editingEpg = true
+                                        },
+                                        trailing = { focused ->
+                                            Text(
+                                                text = "编辑 ›",
+                                                color = if (focused) Color.White else AppColors.AccentBright,
+                                                fontSize = 12.sp,
+                                            )
+                                        },
+                                    )
+                                }
+                                if (epgUrl.isNotBlank()) {
+                                    item(key = "epg_refresh") {
+                                        CompactSettingRow(
+                                            title = if (epgRefreshing) "正在刷新节目单…" else stringResource(R.string.refresh_epg),
+                                            subtitle = "重新拉取最新 XMLTV 节目预告",
+                                            onClick = { if (!epgRefreshing) vm.loadEpg(epgUrl, silent = false) },
+                                            trailing = { focused ->
+                                                Text(
+                                                    text = "刷新",
+                                                    color = if (focused) Color.White else AppColors.AccentBright,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                )
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+
+                            SettingsTab.PLAYBACK -> {
+                                item(key = "hdr_play") {
+                                    PanelHeader(title = "播放与界面", badge = "电视端优化")
+                                }
+                                item(key = "play_epg_view") {
+                                    CompactToggleRow(
+                                        title = stringResource(R.string.show_epg_timeline),
+                                        subtitle = if (showEpgTimeline) stringResource(R.string.epg_timeline_on_desc)
+                                        else stringResource(R.string.epg_timeline_off_desc),
+                                        checked = showEpgTimeline,
+                                        focusRequester = contentFirstFocus,
+                                        onToggle = { vm.setShowEpgTimeline(!showEpgTimeline) },
+                                    )
+                                }
+                                item(key = "play_auto") {
+                                    CompactToggleRow(
+                                        title = stringResource(R.string.autoplay_last),
+                                        subtitle = "打开 HLine LIVE 时自动全屏播放上次观看的频道",
+                                        checked = autoplay,
+                                        onToggle = { vm.setAutoplayLast(!autoplay) },
+                                    )
+                                }
+                            }
+
+                            SettingsTab.ABOUT -> {
+                                item(key = "hdr_about") {
+                                    PanelHeader(title = "关于与更新", badge = "v${BuildConfig.VERSION_NAME}")
+                                }
+                                item(key = "about_update") {
+                                    val uState = updateState
+                                    val updateSubtitle = when (uState) {
+                                        is UpdateState.Idle -> stringResource(R.string.update_current_ver, BuildConfig.VERSION_NAME)
+                                        is UpdateState.Checking -> stringResource(R.string.update_checking)
+                                        is UpdateState.UpToDate -> stringResource(R.string.update_up_to_date, uState.current)
+                                        is UpdateState.Available -> stringResource(R.string.update_available, uState.latestVersion)
+                                        is UpdateState.Downloading -> stringResource(R.string.update_downloading, uState.progress)
+                                        is UpdateState.Error -> stringResource(R.string.update_failed)
+                                    }
+                                    CompactSettingRow(
+                                        title = stringResource(R.string.check_update),
+                                        subtitle = updateSubtitle,
+                                        focusRequester = contentFirstFocus,
+                                        onClick = {
+                                            when (uState) {
+                                                is UpdateState.Available -> AppUpdater.downloadAndInstall(context, uState)
+                                                is UpdateState.Checking, is UpdateState.Downloading -> Unit
+                                                else -> AppUpdater.checkForUpdate()
+                                            }
+                                        },
+                                        trailing = { focused ->
+                                            when (uState) {
+                                                is UpdateState.Checking, is UpdateState.Downloading -> {
+                                                    HLineLoadingIndicator(
+                                                        size = 20.dp,
+                                                        bodyColor = Color.White,
+                                                        screenColor = if (focused) AppColors.FocusPill else AppColors.Bg,
+                                                        accentColor = AppColors.AccentBright,
+                                                    )
+                                                }
+                                                is UpdateState.Available -> {
+                                                    Text(
+                                                        text = stringResource(R.string.update_install_now),
+                                                        color = Color.White,
+                                                        fontSize = 12.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                    )
+                                                }
+                                                else -> {
+                                                    Text(
+                                                        text = "v${BuildConfig.VERSION_NAME}",
+                                                        color = if (focused) Color(0xCCFFFFFF) else AppColors.TextMuted,
+                                                        fontSize = 12.sp,
+                                                    )
+                                                }
+                                            }
+                                        },
+                                    )
+                                }
+                                item(key = "about_info") {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(AppColors.Surface)
+                                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    ) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Text(
+                                                text = "HLine LIVE · 极简电视直播",
+                                                color = AppColors.TextPrimary,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                            Text(
+                                                text = "全屏播放时按菜单键可快速切换画面比例、软硬解、多音轨与备选线路；默认官方源已接入国内直连 CDN。",
+                                                color = AppColors.TextSecondary,
+                                                fontSize = 11.sp,
+                                                lineHeight = 16.sp,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ==================== 右栏：常驻扫码推源 + 快捷检查更新（顶层 #213045） ====================
+            Column(
+                modifier = Modifier
+                    .width(238.dp)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(AppColors.RightDeckBg)
+                    .padding(14.dp)
+                    .onPreviewKeyEvent { e ->
+                        if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_DPAD_LEFT) {
+                            runCatching { contentFirstFocus.requestFocus() }
+                            true
+                        } else false
+                    },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    QrPanel(
-                        url = qrUrl,
-                        hint = stringResource(R.string.scan_hint) + "\n" + stringResource(R.string.qr_server_hint),
-                        modifier = Modifier.width(390.dp),
+                    Text(
+                        text = "手机扫码推源",
+                        color = AppColors.TextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
                     )
-                    val closeFocus = remember { FocusRequester() }
-                    LaunchedEffect(Unit) {
-                        withFrameNanos { }
-                        runCatching { closeFocus.requestFocus() }
+                    val qrBitmap: Bitmap? = remember(qrUrl) {
+                        qrUrl?.let { runCatching { QrUtils.generate(it, 360) }.getOrNull() }
                     }
-                    TvActionButton(
-                        text = stringResource(R.string.back),
-                        onClick = { showQr = false },
-                        focusRequester = closeFocus,
+                    Box(
+                        modifier = Modifier
+                            .size(144.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.White),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (qrBitmap != null) {
+                            Image(
+                                bitmap = qrBitmap.asImageBitmap(),
+                                contentDescription = "QR",
+                                modifier = Modifier.size(130.dp),
+                            )
+                        }
+                    }
+                    Text(
+                        text = "手机与电视连同一 Wi-Fi\n扫码即可发送 M3U / TXT 源",
+                        color = AppColors.TextSecondary,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        textAlign = TextAlign.Center,
+                    )
+                    if (!qrUrl.isNullOrBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(AppColors.Bg)
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                        ) {
+                            Text(
+                                text = qrUrl,
+                                color = AppColors.AccentBright,
+                                fontSize = 10.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+
+                // 底部快捷检查更新卡
+                val uState = updateState
+                var updFocused by remember { mutableStateOf(false) }
+                val updBg by animateColorAsState(
+                    if (updFocused) AppColors.FocusPill else AppColors.ListPanelBg,
+                    AppMotion.fastTween(),
+                    label = "updCardBg",
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(updBg)
+                        .tvClickable(
+                            focusRequester = updateCardFocus,
+                            onFocusChanged = { updFocused = it },
+                            onClick = {
+                                when (uState) {
+                                    is UpdateState.Available -> AppUpdater.downloadAndInstall(context, uState)
+                                    is UpdateState.Checking, is UpdateState.Downloading -> Unit
+                                    else -> AppUpdater.checkForUpdate()
+                                }
+                            },
+                        )
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.check_update),
+                            color = if (updFocused) Color.White else AppColors.TextPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        if (uState is UpdateState.Checking || uState is UpdateState.Downloading) {
+                            HLineLoadingIndicator(
+                                size = 18.dp,
+                                bodyColor = Color.White,
+                                screenColor = if (updFocused) AppColors.FocusPill else AppColors.ListPanelBg,
+                                accentColor = AppColors.AccentBright,
+                            )
+                        } else {
+                            Text(
+                                text = "v${BuildConfig.VERSION_NAME}",
+                                color = if (updFocused) Color(0xCCFFFFFF) else AppColors.AccentBright,
+                                fontSize = 11.sp,
+                            )
+                        }
+                    }
+                    val statusLine = when (uState) {
+                        is UpdateState.Idle -> "按 OK 检查最新版本"
+                        is UpdateState.Checking -> "正在检查更新…"
+                        is UpdateState.UpToDate -> "已是最新版本"
+                        is UpdateState.Available -> "发现新版本 v${uState.latestVersion}，按 OK 更新"
+                        is UpdateState.Downloading -> "正在下载 ${uState.progress}%"
+                        is UpdateState.Error -> "检查失败，按 OK 重试"
+                    }
+                    Text(
+                        text = statusLine,
+                        color = if (updFocused) Color(0xDDFFFFFF) else AppColors.TextMuted,
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
         }
 
-        if (editingEpg) {
-            BackHandler { editingEpg = false }
-        }
+        // ==================== EPG 输入毛玻璃弹窗 ====================
+        if (editingEpg) BackHandler { editingEpg = false }
         AnimatedVisibility(
             visible = editingEpg,
             enter = fadeIn(AppMotion.fastTween()),
@@ -407,26 +662,22 @@ fun SettingsScreen(
                     .background(Color(0xA807090E)),
                 contentAlignment = Alignment.Center,
             ) {
-                val glassShape = RoundedCornerShape(24.dp)
-                val glassBg = androidx.compose.ui.graphics.Brush.verticalGradient(
-                    listOf(Color(0xE0232B3A), Color(0xD8151A24))
-                )
-                val glassBorder = androidx.compose.ui.graphics.Brush.verticalGradient(
-                    listOf(Color(0x66FFFFFF), Color(0x1CFFFFFF), Color(0x30FFFFFF))
-                )
+                val glassShape = RoundedCornerShape(22.dp)
+                val glassBg = Brush.verticalGradient(listOf(Color(0xE8232B3A), Color(0xE0151A24)))
+                val glassBorder = Brush.verticalGradient(listOf(Color(0x66FFFFFF), Color(0x1CFFFFFF)))
                 Column(
                     modifier = Modifier
-                        .width(600.dp)
+                        .width(560.dp)
                         .clip(glassShape)
                         .background(glassBg)
-                        .border(1.2.dp, glassBorder, glassShape)
-                        .padding(32.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                        .border(1.dp, glassBorder, glassShape)
+                        .padding(28.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     Text(
                         text = stringResource(R.string.epg_url),
                         color = AppColors.TextPrimary,
-                        fontSize = 20.sp,
+                        fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                     )
                     OutlinedTextField(
@@ -436,7 +687,7 @@ fun SettingsScreen(
                             .fillMaxWidth()
                             .focusRequester(modalInputFocus),
                         placeholder = { Text("http://.../epg.xml.gz", color = AppColors.TextMuted) },
-                        textStyle = TextStyle(color = AppColors.TextPrimary, fontSize = 15.sp),
+                        textStyle = TextStyle(color = AppColors.TextPrimary, fontSize = 14.sp),
                         singleLine = true,
                         shape = FocusShape,
                         colors = OutlinedTextFieldDefaults.colors(
@@ -465,9 +716,8 @@ fun SettingsScreen(
             }
         }
 
-        if (addingUrl) {
-            BackHandler { addingUrl = false }
-        }
+        // ==================== 手动添加订阅源弹窗 ====================
+        if (addingUrl) BackHandler { addingUrl = false }
         AnimatedVisibility(
             visible = addingUrl,
             enter = fadeIn(AppMotion.fastTween()),
@@ -481,22 +731,25 @@ fun SettingsScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(AppColors.Scrim),
+                    .background(Color(0xA807090E)),
                 contentAlignment = Alignment.Center,
             ) {
+                val glassShape = RoundedCornerShape(22.dp)
+                val glassBg = Brush.verticalGradient(listOf(Color(0xE8232B3A), Color(0xE0151A24)))
+                val glassBorder = Brush.verticalGradient(listOf(Color(0x66FFFFFF), Color(0x1CFFFFFF)))
                 Column(
                     modifier = Modifier
-                        .width(600.dp)
-                        .clip(CardShape)
-                        .background(AppColors.SurfaceElevated)
-                        .border(1.dp, AppColors.BorderSubtle, CardShape)
-                        .padding(32.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                        .width(560.dp)
+                        .clip(glassShape)
+                        .background(glassBg)
+                        .border(1.dp, glassBorder, glassShape)
+                        .padding(28.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text(
                         text = stringResource(R.string.manual_add),
                         color = AppColors.TextPrimary,
-                        fontSize = 20.sp,
+                        fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                     )
                     OutlinedTextField(
@@ -506,7 +759,7 @@ fun SettingsScreen(
                             .fillMaxWidth()
                             .focusRequester(addUrlFocus),
                         placeholder = { Text("http://.../playlist.m3u8", color = AppColors.TextMuted) },
-                        textStyle = TextStyle(color = AppColors.TextPrimary, fontSize = 15.sp),
+                        textStyle = TextStyle(color = AppColors.TextPrimary, fontSize = 14.sp),
                         singleLine = true,
                         shape = FocusShape,
                         colors = OutlinedTextFieldDefaults.colors(
@@ -521,8 +774,8 @@ fun SettingsScreen(
                         value = newSourceName,
                         onValueChange = { newSourceName = it },
                         modifier = Modifier.fillMaxWidth(),
-                        placeholder = { Text(stringResource(R.string.phone_playlist_name), color = AppColors.TextMuted) },
-                        textStyle = TextStyle(color = AppColors.TextPrimary, fontSize = 15.sp),
+                        placeholder = { Text(stringResource(R.string.source_name_optional), color = AppColors.TextMuted) },
+                        textStyle = TextStyle(color = AppColors.TextPrimary, fontSize = 14.sp),
                         singleLine = true,
                         shape = FocusShape,
                         colors = OutlinedTextFieldDefaults.colors(
@@ -533,19 +786,16 @@ fun SettingsScreen(
                             cursorColor = AppColors.Accent,
                         ),
                     )
-                    Row(
-                        modifier = Modifier.padding(top = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         TvActionButton(
                             text = stringResource(R.string.add),
                             primary = true,
-                            enabled = newSourceUrl.isNotBlank() && !refreshing,
                             onClick = {
                                 val u = newSourceUrl.trim()
-                                val n = newSourceName.trim().ifBlank { null }
-                                addingUrl = false
-                                if (u.isNotBlank()) vm.addSource(u, n)
+                                if (u.isNotBlank()) {
+                                    addingUrl = false
+                                    vm.addSource(u, newSourceName.trim().ifBlank { null })
+                                }
                             },
                         )
                         TvActionButton(
@@ -557,16 +807,17 @@ fun SettingsScreen(
             }
         }
 
-        val targetDel = pendingDelete
+        // ==================== 删除订阅源确认弹窗 ====================
+        val del = pendingDelete
         TvConfirmOverlay(
-            visible = targetDel != null,
-            title = stringResource(R.string.remove_source_title),
-            description = targetDel?.let { stringResource(R.string.remove_source_desc, it.name) },
+            visible = del != null,
+            title = stringResource(R.string.remove_source_confirm),
+            description = del?.name,
             confirmText = stringResource(R.string.remove),
             cancelText = stringResource(R.string.cancel),
             danger = true,
             onConfirm = {
-                targetDel?.let { vm.removeSource(it.id) }
+                if (del != null) vm.removeSource(del.id)
                 pendingDelete = null
             },
             onDismiss = { pendingDelete = null },
@@ -575,60 +826,116 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SectionHeader(text: String) {
-    Text(
-        text = text,
-        color = AppColors.AccentBright,
-        fontSize = 12.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.5.sp,
-        modifier = Modifier.padding(top = 10.dp, bottom = 2.dp, start = 4.dp),
-    )
-}
-
-@Composable
-private fun SettingsRow(
-    title: String,
-    subtitle: String?,
-    focusRequester: FocusRequester? = null,
-    trailing: (@Composable (focused: Boolean) -> Unit)? = null,
+private fun SettingsTabRow(
+    label: String,
+    selected: Boolean,
+    focusRequester: FocusRequester,
+    onFocused: () -> Unit,
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
-        targetValue = if (focused) 1.012f else 1f,
-        animationSpec = AppMotion.FloatSpring,
-        label = "setRowScale",
+    val bg by animateColorAsState(
+        when {
+            focused -> AppColors.FocusPill
+            selected -> AppColors.SurfaceGlass
+            else -> Color.Transparent
+        },
+        AppMotion.fastTween(),
+        label = "tabBg",
     )
-    val bgColor by animateColorAsState(
-        targetValue = if (focused) AppColors.FocusPill else AppColors.Surface,
-        animationSpec = AppMotion.fastTween(),
-        label = "setRowBg",
-    )
-    val titleColor by animateColorAsState(
-        targetValue = if (focused) AppColors.FocusText else AppColors.TextPrimary,
-        animationSpec = AppMotion.fastTween(),
-        label = "setRowTitle",
-    )
-    val subColor = if (focused) AppColors.FocusText.copy(alpha = 0.72f) else AppColors.TextSecondary
+    val fg = when {
+        focused -> AppColors.FocusText
+        selected -> AppColors.TextPrimary
+        else -> AppColors.TextSecondary
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(38.dp)
+            .clip(RoundedCornerShape(9.dp))
+            .background(bg)
+            .tvClickable(
+                focusRequester = focusRequester,
+                onFocusChanged = {
+                    focused = it
+                    if (it) onFocused()
+                },
+                onClick = onClick,
+            )
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Text(
+            text = label,
+            color = fg,
+            fontSize = 13.sp,
+            fontWeight = if (selected || focused) FontWeight.SemiBold else FontWeight.Normal,
+            maxLines = 1,
+        )
+    }
+}
 
+@Composable
+private fun PanelHeader(title: String, badge: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(FocusShape)
-            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .onFocusChanged { focused = it.isFocused }
-            .background(bgColor)
-            .tvClickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 9.dp),
+            .padding(start = 4.dp, end = 4.dp, bottom = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Text(
+            text = title,
+            color = AppColors.TextPrimary,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+        )
+        Text(
+            text = badge,
+            color = AppColors.AccentBright,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+        )
+    }
+}
+
+@Composable
+private fun CompactSettingRow(
+    title: String,
+    subtitle: String? = null,
+    focusRequester: FocusRequester? = null,
+    onClick: () -> Unit,
+    trailing: (@Composable (focused: Boolean) -> Unit)? = null,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val bg by animateColorAsState(
+        if (focused) AppColors.FocusPill else AppColors.Surface,
+        AppMotion.fastTween(),
+        label = "cRowBg",
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(if (subtitle != null) 48.dp else 40.dp)
+            .clip(RoundedCornerShape(9.dp))
+            .background(bg)
+            .tvClickable(
+                focusRequester = focusRequester,
+                onFocusChanged = { focused = it },
+                onClick = onClick,
+            )
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(1.dp),
+        ) {
             Text(
                 text = title,
-                color = titleColor,
-                fontSize = 14.sp,
+                color = if (focused) AppColors.FocusText else AppColors.TextPrimary,
+                fontSize = 13.sp,
                 fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -636,13 +943,60 @@ private fun SettingsRow(
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
-                    color = subColor,
-                    fontSize = 11.sp,
+                    color = if (focused) Color(0xCCFFFFFF) else AppColors.TextMuted,
+                    fontSize = 10.5.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
         }
-        trailing?.invoke(focused)
+        if (trailing != null) {
+            trailing(focused)
+        }
     }
+}
+
+@Composable
+private fun CompactToggleRow(
+    title: String,
+    subtitle: String? = null,
+    checked: Boolean,
+    focusRequester: FocusRequester? = null,
+    onToggle: () -> Unit,
+) {
+    CompactSettingRow(
+        title = title,
+        subtitle = subtitle,
+        focusRequester = focusRequester,
+        onClick = onToggle,
+        trailing = { focused ->
+            val trackColor by animateColorAsState(
+                when {
+                    focused && checked -> Color.White
+                    checked -> AppColors.Accent
+                    focused -> Color(0x45FFFFFF)
+                    else -> AppColors.SurfaceHigh
+                },
+                AppMotion.fastTween(),
+                label = "swTrack",
+            )
+            val thumbColor = if (focused && checked) AppColors.FocusPill else Color.White
+            Box(
+                modifier = Modifier
+                    .width(36.dp)
+                    .height(20.dp)
+                    .clip(PillShape)
+                    .background(trackColor)
+                    .padding(2.dp),
+                contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .background(thumbColor),
+                )
+            }
+        },
+    )
 }

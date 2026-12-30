@@ -50,6 +50,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -378,6 +379,8 @@ fun TvConfirmOverlay(
                 .onPreviewKeyEvent { e ->
                     if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     when (e.nativeKeyEvent.keyCode) {
+                        AndroidKeyEvent.KEYCODE_DPAD_UP,
+                        AndroidKeyEvent.KEYCODE_DPAD_DOWN -> true // 锁死上下方向键，防止焦点逃逸到背后频道列表
                         AndroidKeyEvent.KEYCODE_DPAD_LEFT -> {
                             runCatching { leftFocus.requestFocus() }
                             true
@@ -433,12 +436,24 @@ fun TvConfirmOverlay(
                         primary = !danger && !defaultFocusCancel,
                         danger = danger && !defaultFocusCancel,
                         focusRequester = leftFocus,
+                        modifier = Modifier.focusProperties {
+                            up = FocusRequester.Cancel
+                            down = FocusRequester.Cancel
+                            left = FocusRequester.Cancel
+                            right = rightFocus
+                        },
                     )
                     TvActionButton(
                         text = cancelText,
                         onClick = onDismiss,
                         primary = defaultFocusCancel,
                         focusRequester = rightFocus,
+                        modifier = Modifier.focusProperties {
+                            up = FocusRequester.Cancel
+                            down = FocusRequester.Cancel
+                            left = leftFocus
+                            right = FocusRequester.Cancel
+                        },
                     )
                 }
             }
