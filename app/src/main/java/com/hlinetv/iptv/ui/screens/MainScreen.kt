@@ -198,8 +198,21 @@ fun MainScreen(
     val favorites by vm.favorites.collectAsState()
     val recentUrls by vm.recentUrls.collectAsState()
     val lastChannelUrl by vm.lastChannelUrl.collectAsState()
-    val systemNotice by NoticeManager.notice.collectAsState()
+    val notices by NoticeManager.notices.collectAsState()
+    val noticeRotateSec by NoticeManager.rotateSeconds.collectAsState()
+    var noticeIndex by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { NoticeManager.fetchIfNeeded() }
+    LaunchedEffect(notices, noticeRotateSec) {
+        if (notices.size <= 1) {
+            noticeIndex = 0
+            return@LaunchedEffect
+        }
+        while (true) {
+            delay(noticeRotateSec * 1000L)
+            noticeIndex = (noticeIndex + 1) % notices.size
+        }
+    }
+    val systemNotice = notices.getOrNull(noticeIndex % notices.size.coerceAtLeast(1)) ?: notices.first()
 
     val scope = rememberCoroutineScope()
     var searchQuery by remember { mutableStateOf("") }
@@ -1134,7 +1147,7 @@ fun MainScreen(
 
                     Spacer(Modifier.height(10.dp))
 
-                    // 底部系统消息 / 公告通知区（无边框轻色块，支持 GitHub live-notice.json 远程更新）
+                    // 底部资讯中心 / 公告轮播区（支持 CCTV-6 今晚影单、每日热点与系统公告自动轮播）
                     Column(
                         modifier = Modifier
                             .weight(1f)
@@ -1144,43 +1157,76 @@ fun MainScreen(
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(PillShape)
-                                        .background(AppColors.AccentSurface)
-                                        .border(1.dp, AppColors.Accent.copy(alpha = 0.45f), PillShape)
-                                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                        AnimatedContent(
+                            targetState = systemNotice,
+                            transitionSpec = {
+                                (fadeIn(AppMotion.fastTween()) + slideInVertically(AppMotion.fastTween()) { 6 }) togetherWith
+                                    (fadeOut(AppMotion.fastTween()) + slideOutVertically(AppMotion.fastTween()) { -4 })
+                            },
+                            label = "noticeCarousel",
+                        ) { card ->
+                            val (badgeBg, badgeBorder, badgeFg) = when (card.tone) {
+                                "movie" -> Triple(Color(0x2EF59E0B), Color(0x70F59E0B), Color(0xFFFCD34D))
+                                "news" -> Triple(Color(0x2E06B6D4), Color(0x7022D3EE), Color(0xFF67E8F9))
+                                "sport" -> Triple(Color(0x2E10B981), Color(0x7034D399), Color(0xFF6EE7B7))
+                                else -> Triple(AppColors.AccentSurface, AppColors.Accent.copy(alpha = 0.45f), AppColors.AccentBright)
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(PillShape)
+                                            .background(badgeBg)
+                                            .border(1.dp, badgeBorder, PillShape)
+                                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                                    ) {
+                                        Text(
+                                            text = card.badge,
+                                            color = badgeFg,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
                                     Text(
-                                        text = systemNotice.badge,
-                                        color = AppColors.AccentBright,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
+                                        text = card.title,
+                                        color = AppColors.TextPrimary,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
                                     )
+                                    if (notices.size > 1) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            val curIdx = noticeIndex % notices.size
+                                            notices.indices.forEach { dotIdx ->
+                                                val active = dotIdx == curIdx
+                                                Box(
+                                                    modifier = Modifier
+                                                        .height(4.dp)
+                                                        .width(if (active) 12.dp else 4.dp)
+                                                        .clip(PillShape)
+                                                        .background(if (active) badgeFg else Color(0x38FFFFFF)),
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                                 Text(
-                                    text = systemNotice.title,
-                                    color = AppColors.TextPrimary,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
+                                    text = card.body,
+                                    color = AppColors.TextSecondary,
+                                    fontSize = 12.sp,
+                                    lineHeight = 17.sp,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
                                 )
                             }
-                            Text(
-                                text = systemNotice.body,
-                                color = AppColors.TextSecondary,
-                                fontSize = 12.sp,
-                                lineHeight = 17.sp,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
                         }
                         Text(
                             text = stringResource(
