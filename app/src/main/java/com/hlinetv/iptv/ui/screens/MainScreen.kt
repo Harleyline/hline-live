@@ -70,6 +70,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -86,11 +87,15 @@ import com.hlinetv.iptv.data.ChannelFilterOption
 import com.hlinetv.iptv.data.ChannelFilters
 import com.hlinetv.iptv.data.EpgData
 import com.hlinetv.iptv.data.NoticeManager
+import com.hlinetv.iptv.data.SystemNotice
 import com.hlinetv.iptv.player.ActiveEngine
 import com.hlinetv.iptv.player.PlaybackState
+import com.hlinetv.iptv.player.ProgramReminderManager
 import com.hlinetv.iptv.ui.components.ChannelLogo
 import com.hlinetv.iptv.ui.components.LiveBadge
+import com.hlinetv.iptv.ui.components.QrPanel
 import com.hlinetv.iptv.ui.components.QualityBadge
+import com.hlinetv.iptv.ui.components.TvActionButton
 import com.hlinetv.iptv.ui.components.tvClickable
 import com.hlinetv.iptv.ui.theme.AppColors
 import com.hlinetv.iptv.ui.theme.AppMotion
@@ -198,21 +203,37 @@ fun MainScreen(
     val favorites by vm.favorites.collectAsState()
     val recentUrls by vm.recentUrls.collectAsState()
     val lastChannelUrl by vm.lastChannelUrl.collectAsState()
+    val context = LocalContext.current
     val notices by NoticeManager.notices.collectAsState()
     val noticeRotateSec by NoticeManager.rotateSeconds.collectAsState()
+    val reminders by ProgramReminderManager.reminders.collectAsState()
     var noticeIndex by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) { NoticeManager.fetchIfNeeded() }
-    LaunchedEffect(notices, noticeRotateSec) {
+    var noticeFocused by remember { mutableStateOf(false) }
+    var adQrCard by remember { mutableStateOf<SystemNotice?>(null) }
+    val noticeFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) { NoticeManager.fetchIfNeeded(context) }
+    LaunchedEffect(notices, noticeRotateSec, noticeFocused) {
         if (notices.size <= 1) {
             noticeIndex = 0
             return@LaunchedEffect
         }
+        if (noticeFocused) return@LaunchedEffect // 遥控器聚焦在资讯卡片上时暂停自动轮播，方便仔细阅读与操作
         while (true) {
             delay(noticeRotateSec * 1000L)
             noticeIndex = (noticeIndex + 1) % notices.size
         }
     }
-    val systemNotice = notices.getOrNull(noticeIndex % notices.size.coerceAtLeast(1)) ?: notices.first()
+    val systemNotice = notices.getOrNull(noticeIndex.coerceIn(0, (notices.size - 1).coerceAtLeast(0)))
+
+    fun findChannelByName(target: String): Channel? {
+        val norm = target.trim().lowercase().replace(Regex("[\\s\\-_]+"), "")
+        return channels.firstOrNull {
+            it.name.trim().lowercase().replace(Regex("[\\s\\-_]+"), "") == norm
+        } ?: channels.firstOrNull {
+            val cn = it.name.trim().lowercase().replace(Regex("[\\s\\-_]+"), "")
+            cn.contains(norm) || norm.contains(cn)
+        }
+    }
 
     val scope = rememberCoroutineScope()
     var searchQuery by remember { mutableStateOf("") }
@@ -512,6 +533,8 @@ fun MainScreen(
                     channelsFocused -> {
                         if (showEpgTimeline) {
                             viewOffsetMin = (viewOffsetMin + EPG_STEP_MIN).coerceAtMost(EPG_MAX_OFFSET_MIN)
+                        } else if (notices.isNotEmpty()) {
+                            runCatching { noticeFocusRequester.requestFocus() }
                         }
                         true
                     }
@@ -1147,97 +1170,233 @@ fun MainScreen(
 
                     Spacer(Modifier.height(10.dp))
 
-                    // 底部资讯中心 / 公告轮播区（支持 CCTV-6 今晚影单、每日热点与系统公告自动轮播）
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(AppColors.SurfaceGlass)
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        AnimatedContent(
-                            targetState = systemNotice,
-                            transitionSpec = {
-                                (fadeIn(AppMotion.fastTween()) + slideInVertically(AppMotion.fastTween()) { 6 }) togetherWith
-                                    (fadeOut(AppMotion.fastTween()) + slideOutVertically(AppMotion.fastTween()) { -4 })
-                            },
-                            label = "noticeCarousel",
-                        ) { card ->
-                            val (badgeBg, badgeBorder, badgeFg) = when (card.tone) {
-                                "movie" -> Triple(Color(0x2EF59E0B), Color(0x70F59E0B), Color(0xFFFCD34D))
-                                "news" -> Triple(Color(0x2E06B6D4), Color(0x7022D3EE), Color(0xFF67E8F9))
-                                "sport" -> Triple(Color(0x2E10B981), Color(0x7034D399), Color(0xFF6EE7B7))
-                                else -> Triple(AppColors.AccentSurface, AppColors.Accent.copy(alpha = 0.45f), AppColors.AccentBright)
-                            }
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(PillShape)
-                                            .background(badgeBg)
-                                            .border(1.dp, badgeBorder, PillShape)
-                                            .padding(horizontal = 8.dp, vertical = 2.dp),
-                                    ) {
-                                        Text(
-                                            text = card.badge,
-                                            color = badgeFg,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
-                                        )
+                    // 底部互动资讯 / 预约 / 公告 / 推广轮播区（频道列表按右键可聚焦，上下翻卡，OK 隐藏/预约/直达/扫码）
+                    if (systemNotice != null) {
+                        val isUpcoming = ProgramReminderManager.upcomingTriggerMs(systemNotice.startTime, clockMs) != null
+                        val isReserved = reminders.containsKey(systemNotice.id)
+                        val cardBorderColor by animateColorAsState(
+                            if (noticeFocused) AppColors.FocusPill else Color.Transparent,
+                            AppMotion.fastTween(),
+                            label = "noticeBorder",
+                        )
+                        val cardBgColor by animateColorAsState(
+                            if (noticeFocused) Color(0xFF2E4361) else AppColors.SurfaceGlass,
+                            AppMotion.fastTween(),
+                            label = "noticeBg",
+                        )
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(cardBgColor)
+                                .border(1.5.dp, cardBorderColor, RoundedCornerShape(12.dp))
+                                .focusRequester(noticeFocusRequester)
+                                .onFocusChanged { noticeFocused = it.isFocused }
+                                .onPreviewKeyEvent { e ->
+                                    if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                    when (e.nativeKeyEvent.keyCode) {
+                                        AndroidKeyEvent.KEYCODE_DPAD_LEFT -> {
+                                            focusChannels()
+                                            true
+                                        }
+                                        AndroidKeyEvent.KEYCODE_DPAD_UP -> {
+                                            if (notices.size > 1) {
+                                                noticeIndex = (noticeIndex - 1 + notices.size) % notices.size
+                                            }
+                                            true
+                                        }
+                                        AndroidKeyEvent.KEYCODE_DPAD_DOWN -> {
+                                            if (notices.size > 1) {
+                                                noticeIndex = (noticeIndex + 1) % notices.size
+                                            }
+                                            true
+                                        }
+                                        AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> true
+                                        else -> false
                                     }
-                                    Text(
-                                        text = card.title,
-                                        color = AppColors.TextPrimary,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    if (notices.size > 1) {
-                                        Row(
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
+                                }
+                                .tvClickable(
+                                    onClick = {
+                                        val card = systemNotice
+                                        when {
+                                            card.tone == "notice" && card.dismissible && card.channel == null && card.qrUrl == null -> {
+                                                NoticeManager.dismiss(context, card.id)
+                                                if (notices.size <= 1) focusChannels()
+                                            }
+                                            !card.qrUrl.isNullOrBlank() -> {
+                                                adQrCard = card
+                                            }
+                                            !card.channel.isNullOrBlank() -> {
+                                                if (isUpcoming) {
+                                                    ProgramReminderManager.toggle(card)
+                                                } else {
+                                                    val targetCh = findChannelByName(card.channel)
+                                                    if (targetCh != null) {
+                                                        onPlay(targetCh, channels)
+                                                    }
+                                                }
+                                            }
+                                            card.dismissible -> {
+                                                NoticeManager.dismiss(context, card.id)
+                                                if (notices.size <= 1) focusChannels()
+                                            }
+                                        }
+                                    },
+                                )
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            AnimatedContent(
+                                targetState = systemNotice,
+                                transitionSpec = {
+                                    (fadeIn(AppMotion.fastTween()) + slideInVertically(AppMotion.fastTween()) { 6 }) togetherWith
+                                        (fadeOut(AppMotion.fastTween()) + slideOutVertically(AppMotion.fastTween()) { -4 })
+                                },
+                                label = "noticeCarousel",
+                            ) { card ->
+                                val (badgeBg, badgeBorder, badgeFg) = when (card.tone) {
+                                    "movie" -> Triple(Color(0x2EF59E0B), Color(0x70F59E0B), Color(0xFFFCD34D))
+                                    "news" -> Triple(Color(0x2E06B6D4), Color(0x7022D3EE), Color(0xFF67E8F9))
+                                    "sport" -> Triple(Color(0x2E10B981), Color(0x7034D399), Color(0xFF6EE7B7))
+                                    "ad" -> Triple(Color(0x2EA855F7), Color(0x70C084FC), Color(0xFFE9D5FF))
+                                    else -> Triple(AppColors.AccentSurface, AppColors.Accent.copy(alpha = 0.45f), AppColors.AccentBright)
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(PillShape)
+                                                .background(badgeBg)
+                                                .border(1.dp, badgeBorder, PillShape)
+                                                .padding(horizontal = 8.dp, vertical = 2.dp),
                                         ) {
-                                            val curIdx = noticeIndex % notices.size
-                                            notices.indices.forEach { dotIdx ->
-                                                val active = dotIdx == curIdx
-                                                Box(
-                                                    modifier = Modifier
-                                                        .height(4.dp)
-                                                        .width(if (active) 12.dp else 4.dp)
-                                                        .clip(PillShape)
-                                                        .background(if (active) badgeFg else Color(0x38FFFFFF)),
-                                                )
+                                            Text(
+                                                text = card.badge,
+                                                color = badgeFg,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                        }
+                                        Text(
+                                            text = card.title,
+                                            color = AppColors.TextPrimary,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        if (notices.size > 1) {
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                val curIdx = noticeIndex % notices.size
+                                                notices.indices.forEach { dotIdx ->
+                                                    val active = dotIdx == curIdx
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .height(4.dp)
+                                                            .width(if (active) 12.dp else 4.dp)
+                                                            .clip(PillShape)
+                                                            .background(if (active) badgeFg else Color(0x38FFFFFF)),
+                                                    )
+                                                }
                                             }
                                         }
                                     }
+                                    Text(
+                                        text = card.body,
+                                        color = AppColors.TextSecondary,
+                                        fontSize = 12.sp,
+                                        lineHeight = 17.sp,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
-                                Text(
-                                    text = card.body,
-                                    color = AppColors.TextSecondary,
-                                    fontSize = 12.sp,
-                                    lineHeight = 17.sp,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
+                            }
+                            val actionHint = when {
+                                noticeFocused && systemNotice.tone == "notice" && systemNotice.dismissible && systemNotice.channel == null && systemNotice.qrUrl == null ->
+                                    "OK 隐藏本条公告 · ▲▼ 切换卡片 · ◀ 返回列表"
+                                noticeFocused && !systemNotice.qrUrl.isNullOrBlank() ->
+                                    "OK 扫码查看详情 · ▲▼ 切换卡片 · ◀ 返回列表"
+                                noticeFocused && !systemNotice.channel.isNullOrBlank() && isUpcoming ->
+                                    if (isReserved) "✓ 已预约 ${systemNotice.startTime} 换台提醒 · OK 取消 · ◀ 返回"
+                                    else "OK 预约 ${systemNotice.startTime} 开播换台 · ▲▼ 换卡 · ◀ 返回"
+                                noticeFocused && !systemNotice.channel.isNullOrBlank() ->
+                                    "OK 一键观看 ${systemNotice.channel} · ▲▼ 切换卡片 · ◀ 返回"
+                                isReserved -> "✓ 已预约 ${systemNotice.startTime}《${systemNotice.programTitle ?: systemNotice.channel}》开播换台"
+                                else -> "▶ 互动卡片 · " + stringResource(
+                                    if (hasFilterBar) R.string.hint_clean_filter_keys else R.string.hint_clean_keys
                                 )
                             }
+                            Text(
+                                text = actionHint,
+                                color = if (noticeFocused || isReserved) AppColors.AccentBright else AppColors.TextMuted,
+                                fontSize = 10.sp,
+                                fontWeight = if (noticeFocused || isReserved) FontWeight.SemiBold else FontWeight.Normal,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
-                        Text(
-                            text = stringResource(
-                                if (hasFilterBar) R.string.hint_clean_filter_keys else R.string.hint_clean_keys
-                            ),
-                            color = AppColors.TextMuted,
-                            fontSize = 10.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(AppColors.SurfaceGlass)
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            contentAlignment = Alignment.BottomStart,
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    if (hasFilterBar) R.string.hint_clean_filter_keys else R.string.hint_clean_keys
+                                ),
+                                color = AppColors.TextMuted,
+                                fontSize = 10.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
+                    }
+                }
+            }
+            // 推广/合作卡片扫码详情毛玻璃弹窗（焦点锁死，按返回或 OK 关闭）
+            val qrItem = adQrCard
+            if (qrItem != null) {
+                BackHandler { adQrCard = null }
+                val closeFocus = remember { FocusRequester() }
+                LaunchedEffect(qrItem.id) {
+                    withFrameNanos { }
+                    runCatching { closeFocus.requestFocus() }
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color(0xA807090E)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        QrPanel(
+                            url = qrItem.qrUrl,
+                            hint = "${qrItem.title}\n${qrItem.body}",
+                            modifier = Modifier.width(380.dp),
+                        )
+                        TvActionButton(
+                            text = stringResource(R.string.back),
+                            primary = true,
+                            focusRequester = closeFocus,
+                            onClick = { adQrCard = null },
+                        )
                     }
                 }
             }

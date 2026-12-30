@@ -55,6 +55,7 @@ import androidx.media3.ui.PlayerView
 import com.hlinetv.iptv.data.Channel
 import com.hlinetv.iptv.player.ActiveEngine
 import com.hlinetv.iptv.player.PlayerManager
+import com.hlinetv.iptv.player.ProgramReminderManager
 import com.hlinetv.iptv.player.SleepTimerManager
 import com.hlinetv.iptv.push.PushServer
 import com.hlinetv.iptv.push.QrUtils
@@ -253,6 +254,7 @@ private fun App() {
     var showSleepTimer by remember { mutableStateOf(false) }
     val sleepRemainingSec by SleepTimerManager.remainingSeconds.collectAsState()
     val sleepExpiredEvents by SleepTimerManager.expiredEvents.collectAsState()
+    val dueReminder by ProgramReminderManager.dueReminder.collectAsState()
 
     LaunchedEffect(sleepExpiredEvents) {
         if (sleepExpiredEvents > 0) {
@@ -605,6 +607,34 @@ private fun App() {
                     (context as? Activity)?.finishAndRemoveTask()
                 },
                 onDismiss = { showExitConfirm = false },
+            )
+
+            // 节目预约到点换台提醒弹窗（焦点锁定，一键直达全屏观看）
+            val rem = dueReminder
+            TvConfirmOverlay(
+                visible = rem != null,
+                title = if (rem != null) "即将开播 · ${rem.channelName}" else "",
+                description = if (rem != null) "${rem.startTime}《${rem.programTitle}》马上开始，是否立即为您切换频道？" else null,
+                confirmText = "立即换台",
+                cancelText = "稍后再说",
+                danger = false,
+                defaultFocusCancel = false,
+                showLittleTv = true,
+                onConfirm = {
+                    val target = rem?.channelName
+                    ProgramReminderManager.dismissDue()
+                    if (!target.isNullOrBlank()) {
+                        val norm = target.trim().lowercase().replace(Regex("[\\s\\-_]+"), "")
+                        val matched = channels.firstOrNull {
+                            val cn = it.name.trim().lowercase().replace(Regex("[\\s\\-_]+"), "")
+                            cn == norm || cn.contains(norm) || norm.contains(cn)
+                        }
+                        if (matched != null) {
+                            startChannel(matched, enterFullscreen = true, pool = channels)
+                        }
+                    }
+                },
+                onDismiss = { ProgramReminderManager.dismissDue() },
             )
 
             val crashText = lastCrashLog
