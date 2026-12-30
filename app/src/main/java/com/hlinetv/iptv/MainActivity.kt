@@ -343,30 +343,27 @@ private fun App() {
         val theatreH = theatrePreviewHeight(theatreW)
 
         val effectiveShowEpg = showEpgTimeline || selectedSection == BrowseSection.GUIDE
+        // 方案 2（默认浏览模式）与全屏模式共享全屏底图，OK/返回切换零跳动、零重排
+        val isFullOrBackdrop = isFull || !effectiveShowEpg
         val targetX = when {
-            isFull -> 0.dp
-            effectiveShowEpg -> (RAIL_COLLAPSED_DP + CONTENT_H_PAD_DP).dp
-            else -> fullW - THEATRE_RIGHT_PAD_DP.dp - theatreW
+            isFullOrBackdrop -> 0.dp
+            else -> (RAIL_COLLAPSED_DP + CONTENT_H_PAD_DP).dp
         }
         val targetY = when {
-            isFull -> 0.dp
-            effectiveShowEpg -> PREVIEW_TOP_DP.dp
-            else -> THEATRE_VIDEO_Y_DP.dp
+            isFullOrBackdrop -> 0.dp
+            else -> PREVIEW_TOP_DP.dp
         }
         val targetW = when {
-            isFull -> fullW
-            effectiveShowEpg -> PREVIEW_WIDTH_DP.dp
-            else -> theatreW
+            isFullOrBackdrop -> fullW
+            else -> PREVIEW_WIDTH_DP.dp
         }
         val targetH = when {
-            isFull -> fullH
-            effectiveShowEpg -> PREVIEW_HEIGHT_DP.dp
-            else -> theatreH
+            isFullOrBackdrop -> fullH
+            else -> PREVIEW_HEIGHT_DP.dp
         }
         val targetCorner = when {
-            isFull -> 0.dp
-            effectiveShowEpg -> 9.dp
-            else -> 12.dp
+            isFullOrBackdrop -> 0.dp
+            else -> 9.dp
         }
 
         val videoX by animateDpAsState(targetX, AppMotion.DpSpring, label = "videoX")
@@ -386,13 +383,13 @@ private fun App() {
                 .size(1.dp)
                 .alpha(0f)
             else -> Modifier
-                .zIndex(if (isFull) 0f else 2f)
+                .zIndex(if (isFullOrBackdrop) 0f else 2f)
                 .offset(x = videoX.coerceAtLeast(0.dp), y = videoY.coerceAtLeast(0.dp))
                 .size(width = safeW, height = safeH)
                 .then(if (safeCorner > 0.dp) Modifier.clip(RoundedCornerShape(safeCorner)) else Modifier)
                 .background(Color.Black)
                 .then(
-                    if (!isFull && safeCorner > 0.dp) {
+                    if (!isFullOrBackdrop && safeCorner > 0.dp) {
                         Modifier.border(1.dp, AppColors.CardBorderBrush, RoundedCornerShape(safeCorner))
                     } else Modifier
                 )
