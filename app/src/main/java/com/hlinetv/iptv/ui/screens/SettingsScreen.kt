@@ -145,7 +145,7 @@ fun SettingsScreen(
                 modifier = Modifier
                     .width(188.dp)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(10.dp))
                     .background(AppColors.RailBg)
                     .padding(horizontal = 12.dp, vertical = 16.dp)
                     .onPreviewKeyEvent { e ->
@@ -192,7 +192,7 @@ fun SettingsScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(10.dp))
                     .background(AppColors.ListPanelBg)
                     .padding(horizontal = 16.dp, vertical = 14.dp)
                     .onPreviewKeyEvent { e ->
@@ -480,7 +480,7 @@ fun SettingsScreen(
                 modifier = Modifier
                     .width(238.dp)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(10.dp))
                     .background(AppColors.RightDeckBg)
                     .padding(14.dp)
                     .onPreviewKeyEvent { e ->
@@ -508,7 +508,7 @@ fun SettingsScreen(
                     Box(
                         modifier = Modifier
                             .size(144.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(8.dp))
                             .background(Color.White),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -634,7 +634,7 @@ fun SettingsScreen(
                     .background(Color(0xA807090E)),
                 contentAlignment = Alignment.Center,
             ) {
-                val glassShape = RoundedCornerShape(22.dp)
+                val glassShape = RoundedCornerShape(12.dp)
                 val glassBg = Brush.verticalGradient(listOf(Color(0xE8232B3A), Color(0xE0151A24)))
                 val glassBorder = Brush.verticalGradient(listOf(Color(0x66FFFFFF), Color(0x1CFFFFFF)))
                 Column(
@@ -706,7 +706,7 @@ fun SettingsScreen(
                     .background(Color(0xA807090E)),
                 contentAlignment = Alignment.Center,
             ) {
-                val glassShape = RoundedCornerShape(22.dp)
+                val glassShape = RoundedCornerShape(12.dp)
                 val glassBg = Brush.verticalGradient(listOf(Color(0xE8232B3A), Color(0xE0151A24)))
                 val glassBorder = Brush.verticalGradient(listOf(Color(0x66FFFFFF), Color(0x1CFFFFFF)))
                 Column(
@@ -824,7 +824,7 @@ private fun SettingsTabRow(
         modifier = Modifier
             .fillMaxWidth()
             .height(38.dp)
-            .clip(RoundedCornerShape(9.dp))
+            .clip(RoundedCornerShape(6.dp))
             .background(bg)
             .focusRequester(focusRequester)
             .onFocusChanged {
@@ -887,7 +887,7 @@ private fun CompactSettingRow(
         modifier = Modifier
             .fillMaxWidth()
             .height(if (subtitle != null) 48.dp else 40.dp)
-            .clip(RoundedCornerShape(9.dp))
+            .clip(RoundedCornerShape(6.dp))
             .background(bg)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onFocusChanged { focused = it.isFocused }

@@ -69,7 +69,7 @@ fun SleepTimerOverlay(
             runCatching { focusRequesters[defaultIdx].requestFocus() }
         }
 
-        val glassShape = RoundedCornerShape(24.dp)
+        val glassShape = RoundedCornerShape(12.dp)
         val glassBg = Brush.verticalGradient(listOf(Color(0xE0232B3A), Color(0xD8151A24)))
         val glassBorder = Brush.verticalGradient(
             listOf(Color(0x66FFFFFF), Color(0x1CFFFFFF), Color(0x30FFFFFF))

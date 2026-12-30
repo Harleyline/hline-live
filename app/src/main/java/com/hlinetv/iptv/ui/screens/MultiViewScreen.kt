@@ -228,7 +228,7 @@ fun MultiViewScreen(
                 withFrameNanos { }
                 runCatching { toolbarFocus.requestFocus() }
             }
-            val barShape = RoundedCornerShape(18.dp)
+            val barShape = RoundedCornerShape(10.dp)
             Row(
                 modifier = Modifier
                     .padding(top = 20.dp)
@@ -346,7 +346,7 @@ private fun MultiViewTile(
         player.volume = if (isFocused) 1f else 0f
     }
 
-    val tileShape = RoundedCornerShape(12.dp)
+    val tileShape = RoundedCornerShape(8.dp)
     Box(
         modifier = modifier
             .clip(tileShape)
@@ -422,7 +422,7 @@ private fun MultiViewChannelPicker(
         runCatching { firstFocus.requestFocus() }
     }
 
-    val glassShape = RoundedCornerShape(22.dp)
+    val glassShape = RoundedCornerShape(12.dp)
     Box(
         modifier = Modifier
             .fillMaxSize()

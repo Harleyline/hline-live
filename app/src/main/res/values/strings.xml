@@ -74,7 +74,7 @@ paste your playlist URL on the page and send it to TV</string>
     <string name="live_badge">LIVE</string>
     <string name="remaining_min">%1$d min left</string>
     <string name="hint_browse_keys">OK Play · Hold OK Favorite · ◀▶ Navigate / Timeline</string>
-    <string name="hint_player_keys">▲▼ Zap · OK Channels · Hold OK Fav · ▶ Info · BACK Guide</string>
+    <string name="hint_player_keys">▲▼ Zap · OK Channels · Hold OK Fav · ▶ List · BACK Exit</string>
     <string name="press_ok_fullscreen">Press OK for fullscreen</string>
     <string name="channel_list">Channels</string>
     <string name="remove_source_title">Remove playlist?</string>

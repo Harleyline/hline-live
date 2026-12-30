@@ -101,10 +101,11 @@ object AppMotion {
     )
 }
 
-val FocusShape = RoundedCornerShape(10.dp)
-val CardShape = RoundedCornerShape(16.dp)
-val EpgRowShape = RoundedCornerShape(8.dp)
-val PillShape = RoundedCornerShape(999.dp)
+// 统一干练小圆角矩形体系（取消大圆角胶囊，视觉更利落）
+val FocusShape = RoundedCornerShape(6.dp)
+val CardShape = RoundedCornerShape(10.dp)
+val EpgRowShape = RoundedCornerShape(6.dp)
+val PillShape = RoundedCornerShape(6.dp)
 
 @Composable
 fun HLineTheme(content: @Composable () -> Unit) {

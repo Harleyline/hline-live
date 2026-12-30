@@ -597,7 +597,7 @@ fun MainScreen(
         // =========================================================================
         // MODE B (DEFAULT): 方案 2 — Apple TV 全屏直播背景 + 悬浮毛玻璃面板
         // =========================================================================
-        val glassShape = RoundedCornerShape(18.dp)
+        val glassShape = RoundedCornerShape(10.dp)
         val glassBorderBrush = Brush.verticalGradient(
             listOf(Color(0x36FFFFFF), Color(0x14FFFFFF))
         )

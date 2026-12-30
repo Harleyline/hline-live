@@ -357,7 +357,7 @@ fun TvConfirmOverlay(
             }
         }
 
-        val glassShape = RoundedCornerShape(24.dp)
+        val glassShape = RoundedCornerShape(12.dp)
         val glassBg = Brush.verticalGradient(
             listOf(
                 Color(0xE0232B3A),
@@ -530,7 +530,7 @@ fun QrPanel(url: String?, hint: String, modifier: Modifier = Modifier) {
         Box(
             modifier = Modifier
                 .size(224.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(8.dp))
                 .background(Color.White),
             contentAlignment = Alignment.Center,
         ) {

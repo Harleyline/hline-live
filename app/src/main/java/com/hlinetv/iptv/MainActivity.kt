@@ -450,7 +450,13 @@ private fun App() {
                 var contentFocusTarget by remember { mutableStateOf(BrowseFocusTarget.AUTO) }
 
                 BackHandler(enabled = !showExitConfirm) {
-                    showExitConfirm = true
+                    if (activeChannel != null) {
+                        // 正在播放时，按返回键收起悬浮电视列表页，回到纯净全屏播放
+                        route = AppRoute.FULLSCREEN
+                    } else {
+                        // 尚未播放任何频道时，按返回键弹出退出挽留弹窗
+                        showExitConfirm = true
+                    }
                 }
 
                 Box(Modifier.fillMaxSize().zIndex(1f)) {
@@ -540,6 +546,9 @@ private fun App() {
                                 selectedGroup = playing.group
                             }
                             route = AppRoute.BROWSE
+                        },
+                        onRequestExit = {
+                            showExitConfirm = true
                         },
                         modifier = Modifier.zIndex(5f),
                     )

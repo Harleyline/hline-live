@@ -74,7 +74,7 @@
     <string name="live_badge">LIVE</string>
     <string name="remaining_min">剩余 %1$d 分钟</string>
     <string name="hint_browse_keys">OK 播放 · 长按 OK 收藏 · ◀▶ 切栏/滚时间轴</string>
-    <string name="hint_player_keys">▲▼ 换台 · OK 选台 · 长按收藏 · ▶ 信息 · BACK 导视</string>
+    <string name="hint_player_keys">▲▼ 换台 · OK 选台 · 长按收藏 · ▶ 频道列表 · BACK 退出</string>
     <string name="press_ok_fullscreen">按 OK 键全屏观看</string>
     <string name="channel_list">频道列表</string>
     <string name="remove_source_title">删除此播放列表？</string>

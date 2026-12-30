@@ -111,6 +111,7 @@ fun PlayerOverlay(
     onSelectChannel: (Channel) -> Unit,
     onRetry: () -> Unit,
     onBackToGuide: () -> Unit,
+    onRequestExit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -180,7 +181,7 @@ fun PlayerOverlay(
         when {
             showQuickMenu -> showQuickMenu = false
             showDrawer -> showDrawer = false
-            else -> onBackToGuide()
+            else -> onRequestExit()
         }
     }
 
@@ -246,7 +247,12 @@ fun PlayerOverlay(
                         showDrawer = true
                         true
                     }
-                    code == AndroidKeyEvent.KEYCODE_DPAD_RIGHT || code == AndroidKeyEvent.KEYCODE_INFO -> {
+                    code == AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        // 全屏播放页按右键，呼出方案 2 悬浮毛玻璃电视列表页
+                        onBackToGuide()
+                        true
+                    }
+                    code == AndroidKeyEvent.KEYCODE_INFO -> {
                         showInfo = !showInfo
                         if (showInfo) osdVersion++
                         true
