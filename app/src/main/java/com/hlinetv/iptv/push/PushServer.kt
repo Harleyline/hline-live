@@ -7,8 +7,8 @@ import kotlinx.coroutines.launch
 import java.net.URLDecoder
 
 /**
- * Embedded LAN HTTP server. The QR code shown on TV points here; phones open
- * the page, fill in playlist / EPG URLs and POST them back to the TV.
+ * Embedded LAN HTTP server. Phones or Macs on the same Wi-Fi open http://<TV-IP>:8737/
+ * to push M3U/TXT playlists and EPG URLs directly to the TV.
  */
 class PushServer(
     private val scope: CoroutineScope,
@@ -28,14 +28,13 @@ class PushServer(
     override fun serve(session: IHTTPSession): Response {
         val uri = session.uri ?: "/"
         return when (uri) {
-            "/" -> serveForm(session)
+            "/" -> serveForm()
             "/add" -> handleAdd(session)
             else -> newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "not found")
         }
     }
 
-    private fun serveForm(session: IHTTPSession): Response {
-        // CORS so any phone browser can POST back.
+    private fun serveForm(): Response {
         val s = pageStrings
         val html = """
 <!doctype html>
@@ -45,26 +44,31 @@ class PushServer(
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${s.title}</title>
 <style>
-  body{font-family:-apple-system,sans-serif;background:#0F1115;color:#eee;margin:0;padding:24px}
-  h1{font-size:22px;margin:0 0 20px}
-  label{display:block;margin:16px 0 6px;color:#9aa3b2;font-size:14px}
-  input{width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid #2a2f3a;background:#1A1D24;color:#fff;font-size:16px}
-  button{margin-top:24px;width:100%;padding:14px;border:none;border-radius:12px;background:#4C8DFF;color:#fff;font-size:17px;font-weight:600}
-  #done{margin-top:16px;color:#4cd97b;display:none;text-align:center}
+  body{font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:#0C0E13;color:#F3F5F8;margin:0;padding:24px;max-width:600px;margin:0 auto}
+  h1{font-size:22px;margin:0 0 18px}
+  .card{background:#181C24;border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:18px;margin-bottom:20px}
+  label{display:block;margin:12px 0 6px;color:#A8B2C1;font-size:13px}
+  input{width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid #2A3140;background:#101319;color:#fff;font-size:15px;font-family:inherit}
+  button{margin-top:16px;width:100%;padding:13px;border:none;border-radius:11px;background:#3D9BE9;color:#fff;font-size:16px;font-weight:600;cursor:pointer}
+  .done{margin-top:12px;color:#30D158;display:none;text-align:center;font-size:14px}
 </style>
 </head>
 <body>
 <h1>${s.title}</h1>
+
+<div class="card">
 <form onsubmit="return submitForm()">
   <label>${s.playlistUrl}</label>
-  <input id="playlist" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="http://.../playlist.m3u">
+  <input id="playlist" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="http://.../playlist.m3u8">
   <label>${s.epgUrl}</label>
   <input id="epg" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="http://.../epg.xml.gz">
   <label>${s.name}</label>
   <input id="name" placeholder="">
   <button type="submit">${s.send}</button>
 </form>
-<div id="done">${s.sent}</div>
+<div id="done" class="done">${s.sent}</div>
+</div>
+
 <script>
 function submitForm(){
   var playlist=document.getElementById('playlist').value.trim();
@@ -82,22 +86,25 @@ function submitForm(){
 </body>
 </html>
 """.trimIndent()
-        val resp = newFixedLengthResponse(Response.Status.OK, "text/html", html)
+        val resp = newFixedLengthResponse(Response.Status.OK, "text/html; charset=utf-8", html)
         resp.addHeader("Access-Control-Allow-Origin", "*")
         return resp
     }
 
-    private fun handleAdd(session: IHTTPSession): Response {
+    private fun extractParams(session: IHTTPSession): Map<String, String> {
         val files = HashMap<String, String>()
         try {
             session.parseBody(files)
         } catch (_: Exception) {
         }
-        // NanoHTTPD decodes form-urlencoded bodies into the session parameter map;
-        // the raw body is only available as "postData" for other content types.
         val params = HashMap<String, String>()
         session.parameters.forEach { (k, v) -> if (v.isNotEmpty()) params[k] = v.last() }
         files["postData"]?.let { params.putAll(parseForm(it)) }
+        return params
+    }
+
+    private fun handleAdd(session: IHTTPSession): Response {
+        val params = extractParams(session)
         val playlist = params["playlist"].orEmpty().trim()
         if (playlist.isEmpty()) {
             return newFixedLengthResponse(Response.Status.BAD_REQUEST, MIME_PLAINTEXT, "missing playlist")

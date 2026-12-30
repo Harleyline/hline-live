@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- 全部频道：清爽三行列表图标（与多画面四宫格清晰区分） -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M4,6.2 A1.2,1.2 0 1 1 6.4,6.2 A1.2,1.2 0 1 1 4,6.2 Z M8.5,5.2 L19.8,5.2 A1,1 0 0 1 20.8,6.2 A1,1 0 0 1 19.8,7.2 L8.5,7.2 A1,1 0 0 1 7.5,6.2 A1,1 0 0 1 8.5,5.2 Z M4,12 A1.2,1.2 0 1 1 6.4,12 A1.2,1.2 0 1 1 4,12 Z M8.5,11 L19.8,11 A1,1 0 0 1 20.8,12 A1,1 0 0 1 19.8,13 L8.5,13 A1,1 0 0 1 7.5,12 A1,1 0 0 1 8.5,11 Z M4,17.8 A1.2,1.2 0 1 1 6.4,17.8 A1.2,1.2 0 1 1 4,17.8 Z M8.5,16.8 L19.8,16.8 A1,1 0 0 1 20.8,17.8 A1,1 0 0 1 19.8,18.8 L8.5,18.8 A1,1 0 0 1 7.5,17.8 A1,1 0 0 1 8.5,16.8 Z" />
+</vector>

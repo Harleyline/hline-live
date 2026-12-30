@@ -13,8 +13,8 @@ android {
         applicationId = "com.hlinetv.iptv"
         minSdk = 21
         targetSdk = 34
-        versionCode = 5
-        versionName = "1.0.4"
+        versionCode = 25
+        versionName = "1.5.0"
     }
 
     buildTypes {
@@ -31,6 +31,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
@@ -48,9 +49,6 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-dash:1.4.1")
     implementation("androidx.media3:media3-ui:1.4.1")
 
-    // YouTube stream extraction
-    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.24.5")
-
     // QR code generation
     implementation("com.google.zxing:core:3.5.3")
 
@@ -62,4 +60,6 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("androidx.datastore:datastore-preferences:1.1.1")
     implementation("io.coil-kt:coil-compose:2.7.0")
+
+    testImplementation("junit:junit:4.13.2")
 }

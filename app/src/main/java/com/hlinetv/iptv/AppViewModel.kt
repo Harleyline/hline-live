@@ -1,6 +1,7 @@
 package com.hlinetv.iptv
 
 import android.app.Application
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.hlinetv.iptv.data.Channel
@@ -17,17 +18,44 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
+
+@Immutable
+data class ToastEvent(
+    val id: Long,
+    val messageRes: Int,
+    val suffix: String? = null,
+)
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private val fileStore = FileStore(app)
     private val prefsStore = PrefsStore(app)
+    private val toastSeq = AtomicLong(0L)
+
+    @Volatile
+    private var lastFetchedEpgUrl: String? = null
+
+    @Volatile
+    private var channelUrlIndex: Map<String, Channel> = emptyMap()
+
+    @Volatile
+    private var channelNumberIndex: Map<Int, Channel> = emptyMap()
+
+    private val _isInitialized = MutableStateFlow(false)
+    val isInitialized: StateFlow<Boolean> = _isInitialized
 
     private val _sources = MutableStateFlow<List<PlaylistSource>>(emptyList())
     val sources: StateFlow<List<PlaylistSource>> = _sources
 
+    private val _sourceChannelCounts = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val sourceChannelCounts: StateFlow<Map<String, Int>> = _sourceChannelCounts
+
     private val _channels = MutableStateFlow<List<Channel>>(emptyList())
     val channels: StateFlow<List<Channel>> = _channels
+
+    private val _groups = MutableStateFlow<List<String>>(emptyList())
+    val groups: StateFlow<List<String>> = _groups
 
     private val _epg = MutableStateFlow<EpgData?>(null)
     val epg: StateFlow<EpgData?> = _epg
@@ -37,6 +65,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _autoplayLast = MutableStateFlow(true)
     val autoplayLast: StateFlow<Boolean> = _autoplayLast
+
+    private val _showEpgTimeline = MutableStateFlow(false)
+    val showEpgTimeline: StateFlow<Boolean> = _showEpgTimeline
 
     private val _favorites = MutableStateFlow<Set<String>>(emptySet())
     val favorites: StateFlow<Set<String>> = _favorites
@@ -50,8 +81,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _currentChannel = MutableStateFlow<Channel?>(null)
     val currentChannel: StateFlow<Channel?> = _currentChannel
 
-    private val _message = MutableStateFlow<String?>(null)
-    val message: StateFlow<String?> = _message
+    private val _toast = MutableStateFlow<ToastEvent?>(null)
+    val toast: StateFlow<ToastEvent?> = _toast
 
     private val _refreshing = MutableStateFlow(false)
     val refreshing: StateFlow<Boolean> = _refreshing
@@ -59,58 +90,198 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _epgRefreshing = MutableStateFlow(false)
     val epgRefreshing: StateFlow<Boolean> = _epgRefreshing
 
-    /** Populated when a playlist was just pushed from the phone page. */
+    /** Incremented when a playlist was pushed from the phone page. */
     val pushEvents = MutableStateFlow(0)
 
+    companion object {
+        const val DEFAULT_SOURCE_ID = "main"
+        const val DEFAULT_SOURCE_NAME = "HLine 直播源"
+        const val DEFAULT_SOURCE_URL =
+            "https://raw.githubusercontent.com/Harleyline/hline-home/main/playlist-filtered.m3u8"
+    }
+
     init {
-        _sources.value = fileStore.loadSources() ?: emptyList()
-        val merged = ArrayList<Channel>()
-        _sources.value.forEach { src ->
-            fileStore.loadChannels(src.id)?.let { merged.addAll(it) }
+        viewModelScope.launch(Dispatchers.IO) {
+            var loadedSources = fileStore.loadSources()
+            var justSeeded = false
+            val merged = ArrayList<Channel>()
+            val counts = HashMap<String, Int>()
+            if (loadedSources.isNotEmpty()) {
+                prefsStore.markDefaultSourceSeeded()
+                _sources.value = loadedSources
+                loadedSources.forEach { src ->
+                    val chs = fileStore.loadChannels(src.id)
+                    counts[src.id] = chs.size
+                    merged.addAll(chs)
+                }
+            } else if (!prefsStore.isDefaultSourceSeeded()) {
+                // 首次安装自动接入 GitHub 默认直播源，开箱即看
+                val seeded = runCatching {
+                    val text = Downloader.getText(DEFAULT_SOURCE_URL)
+                    val parsed = M3UParser.parse(text, DEFAULT_SOURCE_ID)
+                    if (parsed.isNotEmpty()) {
+                        val src = PlaylistSource(
+                            id = DEFAULT_SOURCE_ID,
+                            name = DEFAULT_SOURCE_NAME,
+                            url = DEFAULT_SOURCE_URL,
+                        )
+                        loadedSources = listOf(src)
+                        _sources.value = loadedSources
+                        fileStore.saveSources(loadedSources)
+                        fileStore.saveChannels(src.id, parsed)
+                        counts[src.id] = parsed.size
+                        merged.addAll(parsed)
+                        prefsStore.markDefaultSourceSeeded()
+                        justSeeded = true
+                        true
+                    } else {
+                        false
+                    }
+                }.getOrDefault(false)
+                if (!seeded) {
+                    _sources.value = emptyList()
+                }
+            } else {
+                _sources.value = emptyList()
+            }
+            publishChannels(merged, counts)
+            _isInitialized.value = true
+
+            // 若本地已有远程源，启动后在后台静默同步最新 GitHub 直播源
+            if (loadedSources.isNotEmpty() && !justSeeded) {
+                refreshAll(silent = true)
+            }
+
+            val cachedEpg = fileStore.loadEpgCache()
+            if (!cachedEpg.isNullOrBlank()) {
+                runCatching { XmltvParser.parse(cachedEpg) }.getOrNull()?.let { parsed ->
+                    if (_epg.value == null) _epg.value = parsed
+                }
+            }
         }
-        _channels.value = merged
+
         viewModelScope.launch {
             prefsStore.flow.collect { p ->
-                android.util.Log.d(
-                    "HLineIptv",
-                    "prefs: epg=${p.epgUrl} autoplay=${p.autoplayLast} last=${p.lastChannel} favs=${p.favorites.size} recent=${p.recentUrls.size}",
-                )
                 _epgUrl.value = p.epgUrl
                 _autoplayLast.value = p.autoplayLast
+                _showEpgTimeline.value = p.showEpgTimeline
                 _favorites.value = p.favorites
                 _recentUrls.value = p.recentUrls
                 _lastChannelUrl.value = p.lastChannel
+                if (p.epgUrl.isNotBlank() && p.epgUrl != lastFetchedEpgUrl) {
+                    lastFetchedEpgUrl = p.epgUrl
+                    loadEpg(p.epgUrl, silent = true)
+                }
             }
         }
-        if (_epgUrl.value.isNotBlank()) loadEpg()
+    }
+
+    private fun normalizeChannelKey(name: String): String =
+        name.trim().lowercase().replace(Regex("[\\s\\-_]+"), "")
+
+    /**
+     * 同分组 + 同名频道自动聚合成单条频道并保留全部备选线路（backupUrls），
+     * 消除列表重复项并支持播放断流自动切备源与手动切线。
+     */
+    private fun publishChannels(raw: List<Channel>, counts: Map<String, Int>) {
+        val mergedMap = LinkedHashMap<String, Channel>(raw.size)
+        val mergedBackups = HashMap<String, LinkedHashSet<String>>(raw.size)
+
+        for (ch in raw) {
+            if (ch.isYoutube) continue
+            val key = "${ch.group.trim().lowercase()}::${normalizeChannelKey(ch.name)}"
+            val existing = mergedMap[key]
+            if (existing == null) {
+                mergedMap[key] = ch
+                val urls = LinkedHashSet<String>()
+                ch.backupUrls.forEach { if (it.isNotBlank() && it != ch.url) urls.add(it) }
+                mergedBackups[key] = urls
+            } else {
+                val urls = mergedBackups.getOrPut(key) { LinkedHashSet() }
+                if (ch.url.isNotBlank() && ch.url != existing.url && urls.size < 11) {
+                    urls.add(ch.url)
+                }
+                ch.backupUrls.forEach { u ->
+                    if (u.isNotBlank() && u != existing.url && urls.size < 11) urls.add(u)
+                }
+                // 补齐缺失台标或 tvgId
+                if ((existing.logo.isNullOrBlank() && !ch.logo.isNullOrBlank()) ||
+                    (existing.tvgId.isNullOrBlank() && !ch.tvgId.isNullOrBlank())
+                ) {
+                    mergedMap[key] = existing.copy(
+                        logo = existing.logo?.takeIf { it.isNotBlank() } ?: ch.logo,
+                        tvgId = existing.tvgId?.takeIf { it.isNotBlank() } ?: ch.tvgId,
+                    )
+                }
+            }
+        }
+
+        val numbered = ArrayList<Channel>(mergedMap.size)
+        val byUrl = HashMap<String, Channel>(raw.size * 2)
+        val byNum = HashMap<Int, Channel>(mergedMap.size * 2)
+        val groupSet = LinkedHashSet<String>()
+
+        mergedMap.entries.forEachIndexed { i, (key, ch) ->
+            val backups = mergedBackups[key]?.toList().orEmpty()
+            val withNum = ch.copy(globalNumber = i + 1, backupUrls = backups)
+            numbered.add(withNum)
+            withNum.allUrls.forEach { u -> byUrl.putIfAbsent(u, withNum) }
+            byNum[withNum.globalNumber] = withNum
+            groupSet.add(withNum.group.ifBlank { "" })
+        }
+
+        channelUrlIndex = byUrl
+        channelNumberIndex = byNum
+        _sourceChannelCounts.value = counts
+        _groups.value = groupSet.sortedWith(compareBy<String> { it.isBlank() }.thenBy { it })
+        _channels.value = numbered
+    }
+
+    fun showToast(messageRes: Int, suffix: String? = null) {
+        _toast.value = ToastEvent(toastSeq.incrementAndGet(), messageRes, suffix)
+    }
+
+    fun clearToast() {
+        _toast.value = null
     }
 
     // ---------- Playlists ----------
 
-    fun addSource(url: String, name: String? = null, epgUrlHint: String? = null, onResult: ((Boolean) -> Unit)? = null) {
+    fun addSource(
+        url: String,
+        name: String? = null,
+        epgUrlHint: String? = null,
+        onResult: ((Boolean) -> Unit)? = null,
+    ) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 _refreshing.value = true
                 val text = Downloader.getText(url)
                 val id = UUID.randomUUID().toString().take(8)
-                val channels = M3UParser.parse(text, id)
-                if (channels.isEmpty()) throw IllegalStateException("empty playlist")
+                val parsed = M3UParser.parse(text, id)
+                if (parsed.isEmpty()) throw IllegalStateException("empty playlist")
                 val source = PlaylistSource(
                     id = id,
-                    name = name?.takeIf { it.isNotBlank() } ?: guessName(url, channels.size),
+                    name = name?.takeIf { it.isNotBlank() } ?: guessName(url, parsed.size),
                     url = url,
                 )
-                fileStore.saveChannels(id, channels)
+                fileStore.saveChannels(id, parsed)
                 val newSources = _sources.value + source
                 _sources.value = newSources
                 fileStore.saveSources(newSources)
-                _channels.value = _channels.value + channels
-                if (epgUrlHint != null && _epgUrl.value.isBlank()) setEpgUrl(epgUrlHint)
-                _message.value = "source_added"
+
+                val newCounts = _sourceChannelCounts.value.toMutableMap()
+                newCounts[id] = parsed.size
+                publishChannels(_channels.value + parsed, newCounts)
+
+                if (!epgUrlHint.isNullOrBlank() && _epgUrl.value.isBlank()) {
+                    setEpgUrl(epgUrlHint)
+                }
+                showToast(R.string.source_added)
                 pushEvents.value++
                 onResult?.invoke(true)
-            } catch (e: Exception) {
-                _message.value = "source_add_failed"
+            } catch (_: Exception) {
+                showToast(R.string.source_add_failed)
                 onResult?.invoke(false)
             } finally {
                 _refreshing.value = false
@@ -124,36 +295,58 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val newSources = _sources.value.filterNot { it.id == id }
             _sources.value = newSources
             fileStore.saveSources(newSources)
-            reloadChannels()
+            reloadChannelsFromDisk(newSources)
+            showToast(R.string.source_removed)
         }
     }
 
-    fun refreshAll() {
+    fun refreshAll(silent: Boolean = false) {
+        if (_refreshing.value) return
         viewModelScope.launch(Dispatchers.IO) {
-            _refreshing.value = true
+            if (!silent) _refreshing.value = true
             val merged = ArrayList<Channel>()
+            val counts = HashMap<String, Int>()
+            var anyUpdated = false
             _sources.value.forEach { src ->
                 try {
                     val text = Downloader.getText(src.url)
-                    val channels = M3UParser.parse(text, src.id)
-                    fileStore.saveChannels(src.id, channels)
-                    merged.addAll(channels)
+                    val chs = M3UParser.parse(text, src.id)
+                    if (chs.isNotEmpty()) {
+                        fileStore.saveChannels(src.id, chs)
+                        counts[src.id] = chs.size
+                        merged.addAll(chs)
+                        anyUpdated = true
+                    } else {
+                        val fallback = fileStore.loadChannels(src.id)
+                        counts[src.id] = fallback.size
+                        merged.addAll(fallback)
+                    }
                 } catch (_: Exception) {
-                    fileStore.loadChannels(src.id)?.let { merged.addAll(it) }
+                    val fallback = fileStore.loadChannels(src.id)
+                    counts[src.id] = fallback.size
+                    merged.addAll(fallback)
                 }
             }
-            _channels.value = merged
-            _refreshing.value = false
-            if (_epgUrl.value.isNotBlank()) loadEpg()
+            if (anyUpdated || !silent) {
+                publishChannels(merged, counts)
+            }
+            if (!silent) {
+                _refreshing.value = false
+                showToast(R.string.source_refreshed)
+                if (_epgUrl.value.isNotBlank()) loadEpg(_epgUrl.value, silent = true)
+            }
         }
     }
 
-    private fun reloadChannels() {
+    private fun reloadChannelsFromDisk(sourcesList: List<PlaylistSource>) {
         val merged = ArrayList<Channel>()
-        _sources.value.forEach { src ->
-            fileStore.loadChannels(src.id)?.let { merged.addAll(it) }
+        val counts = HashMap<String, Int>()
+        sourcesList.forEach { src ->
+            val chs = fileStore.loadChannels(src.id)
+            counts[src.id] = chs.size
+            merged.addAll(chs)
         }
-        _channels.value = merged
+        publishChannels(merged, counts)
     }
 
     private fun guessName(url: String, channels: Int): String {
@@ -164,9 +357,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---------- EPG ----------
 
     fun setEpgUrl(url: String) {
+        val trimmed = url.trim()
         viewModelScope.launch {
-            prefsStore.setEpgUrl(url.trim())
-            if (url.isNotBlank()) loadEpg()
+            prefsStore.setEpgUrl(trimmed)
+            if (trimmed.isNotBlank()) {
+                lastFetchedEpgUrl = trimmed
+                loadEpg(trimmed, silent = false)
+            } else {
+                lastFetchedEpgUrl = null
+                _epg.value = null
+            }
         }
     }
 
@@ -174,23 +374,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { prefsStore.setAutoplayLast(v) }
     }
 
-    fun loadEpg() {
-        val url = _epgUrl.value
-        if (url.isBlank()) return
+    fun setShowEpgTimeline(v: Boolean) {
+        viewModelScope.launch { prefsStore.setShowEpgTimeline(v) }
+    }
+
+    fun loadEpg(targetUrl: String = _epgUrl.value, silent: Boolean = false) {
+        if (targetUrl.isBlank() || _epgRefreshing.value) return
         viewModelScope.launch(Dispatchers.IO) {
             _epgRefreshing.value = true
             try {
-                val text = Downloader.getText(url)
+                val text = Downloader.getText(targetUrl)
                 fileStore.saveEpgCache(text)
                 _epg.value = XmltvParser.parse(text)
+                if (!silent) showToast(R.string.epg_updated)
             } catch (_: Exception) {
-                val cached = fileStore.loadEpgCache()
-                if (cached != null && _epg.value == null) {
-                    try {
-                        _epg.value = XmltvParser.parse(cached)
-                    } catch (_: Exception) {
+                if (_epg.value == null) {
+                    fileStore.loadEpgCache()?.let { cached ->
+                        runCatching { XmltvParser.parse(cached) }.getOrNull()?.let { _epg.value = it }
                     }
                 }
+                if (!silent) showToast(R.string.epg_failed)
             } finally {
                 _epgRefreshing.value = false
             }
@@ -202,19 +405,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun toggleFavorite(channel: Channel) {
         viewModelScope.launch {
             val cur = _favorites.value.toMutableSet()
-            if (cur.contains(channel.url)) cur.remove(channel.url) else cur.add(channel.url)
+            val added = if (cur.contains(channel.url)) {
+                cur.remove(channel.url)
+                false
+            } else {
+                cur.add(channel.url)
+                true
+            }
             _favorites.value = cur
             prefsStore.setFavorites(cur)
+            showToast(if (added) R.string.fav_added else R.string.fav_removed, " · ${channel.name}")
         }
     }
 
     fun isFavorite(channel: Channel): Boolean = _favorites.value.contains(channel.url)
 
-    fun favoriteChannels(): List<Channel> =
-        _channels.value.filter { _favorites.value.contains(it.url) }
-
-    fun recentChannels(): List<Channel> =
-        _recentUrls.value.mapNotNull { url -> _channels.value.firstOrNull { it.url == url } }
+    fun recentChannelsOrdered(): List<Channel> =
+        _recentUrls.value.mapNotNull { url -> channelUrlIndex[url] }
 
     fun recordPlayback(channel: Channel) {
         viewModelScope.launch {
@@ -226,23 +433,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun channelByUrl(url: String?): Channel? =
-        url?.let { u -> _channels.value.firstOrNull { it.url == u } }
+    fun channelByUrl(url: String?): Channel? = url?.let { channelUrlIndex[it] }
 
-    fun zap(from: Channel?, direction: Int): Channel? {
-        val list = _channels.value
+    fun channelByNumber(number: Int): Channel? = channelNumberIndex[number]
+
+    fun zap(from: Channel?, direction: Int, pool: List<Channel>? = null): Channel? {
+        val list = if (!pool.isNullOrEmpty()) pool else _channels.value
         if (list.isEmpty()) return null
         val idx = from?.let { list.indexOfFirst { c -> c.url == it.url }.takeIf { i -> i >= 0 } }
-            ?: (list.indexOfFirst { it.url == _lastChannelUrl.value }.takeIf { i -> i >= 0 } ?: -1)
+            ?: list.indexOfFirst { it.url == _lastChannelUrl.value }.takeIf { i -> i >= 0 }
+            ?: -1
         val next = if (idx < 0) 0 else (idx + direction + list.size) % list.size
         return list[next]
-    }
-
-    fun channelByNumber(number: Int): Channel? =
-        _channels.value.firstOrNull { it.number == number }
-
-    fun clearMessage() {
-        _message.value = null
     }
 
     override fun onCleared() {

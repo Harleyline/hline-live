@@ -11,3 +11,4 @@ captures/
 # signed APKs are release assets, not source
 *.apk
 *.idsig
+app/build/

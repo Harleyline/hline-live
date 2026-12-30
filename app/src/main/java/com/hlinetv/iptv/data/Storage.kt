@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -21,11 +22,14 @@ object Prefs {
     val FAVORITES = stringSetPreferencesKey("favorites")
     val LAST_CHANNEL = stringPreferencesKey("last_channel")
     val RECENT = stringPreferencesKey("recent")
+    val SHOW_EPG_TIMELINE = booleanPreferencesKey("show_epg_timeline")
+    val DEFAULT_SOURCE_SEEDED = booleanPreferencesKey("default_source_seeded")
 }
 
 data class AppPrefs(
     val epgUrl: String = "",
     val autoplayLast: Boolean = true,
+    val showEpgTimeline: Boolean = false,
     val favorites: Set<String> = emptySet(),
     val lastChannel: String? = null,
     val recentUrls: List<String> = emptyList(),
@@ -37,6 +41,7 @@ class PrefsStore(private val context: Context) {
         AppPrefs(
             epgUrl = p[Prefs.EPG_URL] ?: "",
             autoplayLast = p[Prefs.AUTOPLAY_LAST] ?: true,
+            showEpgTimeline = p[Prefs.SHOW_EPG_TIMELINE] ?: false,
             favorites = p[Prefs.FAVORITES] ?: emptySet(),
             lastChannel = p[Prefs.LAST_CHANNEL],
             recentUrls = p[Prefs.RECENT]?.split("\n")?.filter { it.isNotBlank() } ?: emptyList(),
@@ -45,6 +50,7 @@ class PrefsStore(private val context: Context) {
 
     suspend fun setEpgUrl(url: String) = context.dataStore.edit { it[Prefs.EPG_URL] = url }
     suspend fun setAutoplayLast(v: Boolean) = context.dataStore.edit { it[Prefs.AUTOPLAY_LAST] = v }
+    suspend fun setShowEpgTimeline(v: Boolean) = context.dataStore.edit { it[Prefs.SHOW_EPG_TIMELINE] = v }
     suspend fun setFavorites(v: Set<String>) = context.dataStore.edit { it[Prefs.FAVORITES] = v }
     suspend fun setLastChannel(url: String?) = context.dataStore.edit {
         if (url == null) it.remove(Prefs.LAST_CHANNEL) else it[Prefs.LAST_CHANNEL] = url
@@ -52,6 +58,13 @@ class PrefsStore(private val context: Context) {
 
     suspend fun setRecentUrls(urls: List<String>) = context.dataStore.edit {
         it[Prefs.RECENT] = urls.take(20).joinToString("\n")
+    }
+
+    suspend fun isDefaultSourceSeeded(): Boolean =
+        context.dataStore.data.first()[Prefs.DEFAULT_SOURCE_SEEDED] ?: false
+
+    suspend fun markDefaultSourceSeeded() {
+        context.dataStore.edit { it[Prefs.DEFAULT_SOURCE_SEEDED] = true }
     }
 }
 
