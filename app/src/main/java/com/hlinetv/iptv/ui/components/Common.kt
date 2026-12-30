@@ -437,9 +437,9 @@ fun TvConfirmOverlay(
                         danger = danger && !defaultFocusCancel,
                         focusRequester = leftFocus,
                         modifier = Modifier.focusProperties {
-                            up = FocusRequester.Cancel
-                            down = FocusRequester.Cancel
-                            left = FocusRequester.Cancel
+                            up = leftFocus
+                            down = leftFocus
+                            left = leftFocus
                             right = rightFocus
                         },
                     )
@@ -449,10 +449,10 @@ fun TvConfirmOverlay(
                         primary = defaultFocusCancel,
                         focusRequester = rightFocus,
                         modifier = Modifier.focusProperties {
-                            up = FocusRequester.Cancel
-                            down = FocusRequester.Cancel
+                            up = rightFocus
+                            down = rightFocus
                             left = leftFocus
-                            right = FocusRequester.Cancel
+                            right = rightFocus
                         },
                     )
                 }

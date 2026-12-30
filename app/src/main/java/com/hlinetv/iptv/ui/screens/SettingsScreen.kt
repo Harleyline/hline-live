@@ -45,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -586,9 +587,9 @@ fun SettingsScreen(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
                         .background(updBg)
+                        .focusRequester(updateCardFocus)
+                        .onFocusChanged { updFocused = it.isFocused }
                         .tvClickable(
-                            focusRequester = updateCardFocus,
-                            onFocusChanged = { updFocused = it },
                             onClick = {
                                 when (uState) {
                                     is UpdateState.Available -> AppUpdater.downloadAndInstall(context, uState)
@@ -774,7 +775,7 @@ fun SettingsScreen(
                         value = newSourceName,
                         onValueChange = { newSourceName = it },
                         modifier = Modifier.fillMaxWidth(),
-                        placeholder = { Text(stringResource(R.string.source_name_optional), color = AppColors.TextMuted) },
+                        placeholder = { Text("直播源名称（选填）", color = AppColors.TextMuted) },
                         textStyle = TextStyle(color = AppColors.TextPrimary, fontSize = 14.sp),
                         singleLine = true,
                         shape = FocusShape,
@@ -811,7 +812,7 @@ fun SettingsScreen(
         val del = pendingDelete
         TvConfirmOverlay(
             visible = del != null,
-            title = stringResource(R.string.remove_source_confirm),
+            title = "确定移除该直播源？",
             description = del?.name,
             confirmText = stringResource(R.string.remove),
             cancelText = stringResource(R.string.cancel),
@@ -854,14 +855,12 @@ private fun SettingsTabRow(
             .height(38.dp)
             .clip(RoundedCornerShape(9.dp))
             .background(bg)
-            .tvClickable(
-                focusRequester = focusRequester,
-                onFocusChanged = {
-                    focused = it
-                    if (it) onFocused()
-                },
-                onClick = onClick,
-            )
+            .focusRequester(focusRequester)
+            .onFocusChanged {
+                focused = it.isFocused
+                if (it.isFocused) onFocused()
+            }
+            .tvClickable(onClick = onClick)
             .padding(horizontal = 12.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -919,11 +918,9 @@ private fun CompactSettingRow(
             .height(if (subtitle != null) 48.dp else 40.dp)
             .clip(RoundedCornerShape(9.dp))
             .background(bg)
-            .tvClickable(
-                focusRequester = focusRequester,
-                onFocusChanged = { focused = it },
-                onClick = onClick,
-            )
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .onFocusChanged { focused = it.isFocused }
+            .tvClickable(onClick = onClick)
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
