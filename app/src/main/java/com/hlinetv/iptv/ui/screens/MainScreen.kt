@@ -1213,6 +1213,12 @@ fun MainScreen(
                                             true
                                         }
                                         AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> true
+                                        AndroidKeyEvent.KEYCODE_MENU -> {
+                                            if (systemNotice.dismissible) {
+                                                NoticeManager.dismiss(context, systemNotice.id)
+                                            }
+                                            true
+                                        }
                                         else -> false
                                     }
                                 }

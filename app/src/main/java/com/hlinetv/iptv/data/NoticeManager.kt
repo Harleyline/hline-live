@@ -45,6 +45,8 @@ data class SystemNotice(
 object NoticeManager {
     private const val PREFS = "hline_notice_prefs"
     private const val KEY_DISMISSED = "dismissed_ids"
+    /** 首页轮播区最多同时展示 5 张卡片；隐藏某张后，候选池中的后续卡片自动替补上场。 */
+    const val MAX_VISIBLE_CARDS = 5
 
     private val NOTICE_URLS = listOf(
         "https://fastly.jsdelivr.net/gh/Harleyline/hline-home@main/live-notice.json",
@@ -105,6 +107,7 @@ object NoticeManager {
         val filtered = rawCards
             .filterNot { it.id in dismissedIds }
             .sortedByDescending { it.pinned }
+            .take(MAX_VISIBLE_CARDS)
         _notices.value = filtered
     }
 
