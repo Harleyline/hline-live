@@ -44,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -652,12 +653,18 @@ fun SettingsScreen(
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                     )
+                    val epgConfirmFocus = remember { FocusRequester() }
+                    val epgCancelFocus = remember { FocusRequester() }
                     OutlinedTextField(
                         value = epgInput,
                         onValueChange = { epgInput = it },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .focusRequester(modalInputFocus),
+                            .focusRequester(modalInputFocus)
+                            .focusProperties {
+                                up = modalInputFocus
+                                down = epgConfirmFocus
+                            },
                         placeholder = { Text("http://.../epg.xml.gz", color = AppColors.TextMuted) },
                         textStyle = TextStyle(color = AppColors.TextPrimary, fontSize = 14.sp),
                         singleLine = true,
@@ -674,6 +681,13 @@ fun SettingsScreen(
                         TvActionButton(
                             text = stringResource(R.string.confirm),
                             primary = true,
+                            focusRequester = epgConfirmFocus,
+                            modifier = Modifier.focusProperties {
+                                up = modalInputFocus
+                                down = epgConfirmFocus
+                                left = epgConfirmFocus
+                                right = epgCancelFocus
+                            },
                             onClick = {
                                 editingEpg = false
                                 vm.setEpgUrl(epgInput.trim())
@@ -681,6 +695,13 @@ fun SettingsScreen(
                         )
                         TvActionButton(
                             text = stringResource(R.string.cancel),
+                            focusRequester = epgCancelFocus,
+                            modifier = Modifier.focusProperties {
+                                up = modalInputFocus
+                                down = epgCancelFocus
+                                left = epgConfirmFocus
+                                right = epgCancelFocus
+                            },
                             onClick = { editingEpg = false },
                         )
                     }
@@ -696,6 +717,9 @@ fun SettingsScreen(
             exit = fadeOut(AppMotion.fastTween()),
         ) {
             val addUrlFocus = remember { FocusRequester() }
+            val addNameFocus = remember { FocusRequester() }
+            val addConfirmFocus = remember { FocusRequester() }
+            val addCancelFocus = remember { FocusRequester() }
             LaunchedEffect(Unit) {
                 withFrameNanos { }
                 runCatching { addUrlFocus.requestFocus() }
@@ -729,7 +753,11 @@ fun SettingsScreen(
                         onValueChange = { newSourceUrl = it },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .focusRequester(addUrlFocus),
+                            .focusRequester(addUrlFocus)
+                            .focusProperties {
+                                up = addUrlFocus
+                                down = addNameFocus
+                            },
                         placeholder = { Text("http://.../playlist.m3u8", color = AppColors.TextMuted) },
                         textStyle = TextStyle(color = AppColors.TextPrimary, fontSize = 14.sp),
                         singleLine = true,
@@ -745,7 +773,13 @@ fun SettingsScreen(
                     OutlinedTextField(
                         value = newSourceName,
                         onValueChange = { newSourceName = it },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(addNameFocus)
+                            .focusProperties {
+                                up = addUrlFocus
+                                down = addConfirmFocus
+                            },
                         placeholder = { Text("直播源名称（选填）", color = AppColors.TextMuted) },
                         textStyle = TextStyle(color = AppColors.TextPrimary, fontSize = 14.sp),
                         singleLine = true,
@@ -762,6 +796,13 @@ fun SettingsScreen(
                         TvActionButton(
                             text = stringResource(R.string.add),
                             primary = true,
+                            focusRequester = addConfirmFocus,
+                            modifier = Modifier.focusProperties {
+                                up = addNameFocus
+                                down = addConfirmFocus
+                                left = addConfirmFocus
+                                right = addCancelFocus
+                            },
                             onClick = {
                                 val u = newSourceUrl.trim()
                                 if (u.isNotBlank()) {
@@ -772,6 +813,13 @@ fun SettingsScreen(
                         )
                         TvActionButton(
                             text = stringResource(R.string.cancel),
+                            focusRequester = addCancelFocus,
+                            modifier = Modifier.focusProperties {
+                                up = addNameFocus
+                                down = addCancelFocus
+                                left = addConfirmFocus
+                                right = addCancelFocus
+                            },
                             onClick = { addingUrl = false },
                         )
                     }

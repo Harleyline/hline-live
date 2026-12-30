@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEventType
@@ -140,11 +141,23 @@ fun SleepTimerOverlay(
                                 }
                                 val isCurrent = (mins == 0 && remainingSeconds == 0) ||
                                     (mins > 0 && remainingSeconds > (mins - 1) * 60 && remainingSeconds <= mins * 60)
+                                // 锁死 2×3 按钮网格四向边界，彻底防止焦点逃逸到背后频道列表
+                                val upTarget = if (rowIdx == 0) focusRequesters[idx] else focusRequesters[idx - 3]
+                                val downTarget = if (rowIdx == 1) focusRequesters[idx] else focusRequesters[idx + 3]
+                                val leftTarget = if (colIdx == 0) focusRequesters[idx] else focusRequesters[idx - 1]
+                                val rightTarget = if (colIdx == 2) focusRequesters[idx] else focusRequesters[idx + 1]
                                 TvActionButton(
                                     text = label,
                                     primary = isCurrent,
                                     focusRequester = focusRequesters[idx],
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .focusProperties {
+                                            up = upTarget
+                                            down = downTarget
+                                            left = leftTarget
+                                            right = rightTarget
+                                        },
                                     onClick = {
                                         onSelectMinutes(mins)
                                         onDismiss()

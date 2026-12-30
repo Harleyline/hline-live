@@ -434,6 +434,7 @@ fun MainScreen(
     LaunchedEffect(selectedSection, effectiveGroup) {
         viewOffsetMin = 0
         activeFilterId = ChannelFilters.ID_ALL
+        focusedFilterIndex = 0
         runCatching { filterListState.scrollToItem(0) }
         if (selectedSection == BrowseSection.SEARCH) {
             runCatching { channelListState.scrollToItem(0) }
@@ -518,14 +519,24 @@ fun MainScreen(
                 }
             }
             AndroidKeyEvent.KEYCODE_DPAD_DOWN -> {
-                if (filterBarFocused) {
-                    focusChannels()
-                    true
-                } else false
+                when {
+                    filterBarFocused -> {
+                        focusChannels()
+                        true
+                    }
+                    searchInputFocused && displayList.isNotEmpty() -> {
+                        focusChannels()
+                        true
+                    }
+                    else -> false
+                }
             }
             AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> {
                 when {
-                    filterBarFocused -> false // Let LazyRow advance right smoothly
+                    filterBarFocused -> {
+                        // 在筛选条最右侧芯片按右键时锁住边界，防止焦点乱跳
+                        focusedFilterIndex >= filterOptions.lastIndex
+                    }
                     groupsFocused -> {
                         if (displayList.isNotEmpty()) focusChannels()
                         true
@@ -1349,10 +1360,19 @@ fun MainScreen(
                     }
                 }
             }
-            // 推广/合作卡片扫码详情毛玻璃弹窗（焦点锁死，按返回或 OK 关闭）
+            // 焦点停留在右下角互动资讯卡时，按返回键先退回频道列表，操作更顺滑
+            if (noticeFocused && adQrCard == null) {
+                BackHandler { focusChannels() }
+            }
+
+            // 推广/合作卡片扫码详情毛玻璃弹窗（焦点锁死，按返回或 OK 关闭并归还焦点）
             val qrItem = adQrCard
             if (qrItem != null) {
-                BackHandler { adQrCard = null }
+                val closeQrModal = {
+                    adQrCard = null
+                    focusChannels()
+                }
+                BackHandler { closeQrModal() }
                 val closeFocus = remember { FocusRequester() }
                 LaunchedEffect(qrItem.id) {
                     withFrameNanos { }
@@ -1377,7 +1397,13 @@ fun MainScreen(
                             text = stringResource(R.string.back),
                             primary = true,
                             focusRequester = closeFocus,
-                            onClick = { adQrCard = null },
+                            modifier = Modifier.focusProperties {
+                                up = closeFocus
+                                down = closeFocus
+                                left = closeFocus
+                                right = closeFocus
+                            },
+                            onClick = closeQrModal,
                         )
                     }
                 }

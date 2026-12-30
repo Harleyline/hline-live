@@ -54,6 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -108,6 +109,7 @@ fun PlayerOverlay(
     errorCode: String?,
     errorDetail: String?,
     clockMs: Long,
+    refocusSignal: Int = 0,
     onSelectChannel: (Channel) -> Unit,
     onRetry: () -> Unit,
     onBackToGuide: () -> Unit,
@@ -138,6 +140,7 @@ fun PlayerOverlay(
 
     val playerFocus = remember { FocusRequester() }
     val retryFocus = remember { FocusRequester() }
+    val guideFocus = remember { FocusRequester() }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -157,7 +160,7 @@ fun PlayerOverlay(
         }
     }
 
-    LaunchedEffect(showDrawer, showQuickMenu, playbackState) {
+    LaunchedEffect(showDrawer, showQuickMenu, playbackState, refocusSignal) {
         withFrameNanos { }
         if (!showDrawer && !showQuickMenu) {
             if (playbackState == PlaybackState.ERROR) {
@@ -181,6 +184,7 @@ fun PlayerOverlay(
         when {
             showQuickMenu -> showQuickMenu = false
             showDrawer -> showDrawer = false
+            playbackState == PlaybackState.ERROR -> onBackToGuide()
             else -> onRequestExit()
         }
     }
@@ -464,10 +468,23 @@ fun PlayerOverlay(
                         onClick = onRetry,
                         primary = true,
                         focusRequester = retryFocus,
+                        modifier = Modifier.focusProperties {
+                            up = retryFocus
+                            down = retryFocus
+                            left = retryFocus
+                            right = guideFocus
+                        },
                     )
                     TvActionButton(
                         text = stringResource(R.string.back_to_guide),
                         onClick = onBackToGuide,
+                        focusRequester = guideFocus,
+                        modifier = Modifier.focusProperties {
+                            up = guideFocus
+                            down = guideFocus
+                            left = retryFocus
+                            right = guideFocus
+                        },
                     )
                 }
             }
@@ -1026,8 +1043,9 @@ private fun ChannelDrawerOverlay(
                     AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> {
                         if (!inChannels && displayList.isNotEmpty()) {
                             focusDrawerChannels()
-                            true
-                        } else false
+                        }
+                        // 焦点已在抽屉频道列时拦截右键，彻底防止焦点逃逸到全屏背景
+                        true
                     }
                     else -> false
                 }
@@ -1044,7 +1062,7 @@ private fun ChannelDrawerOverlay(
             Image(
                 painter = painterResource(R.drawable.ic_hline_live_logo),
                 contentDescription = "HLINE LIVE",
-                modifier = Modifier.height(26.dp),
+                modifier = Modifier.height(20.dp),
                 contentScale = ContentScale.Fit,
             )
             Text(

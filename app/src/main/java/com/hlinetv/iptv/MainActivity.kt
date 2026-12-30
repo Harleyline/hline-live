@@ -449,6 +449,17 @@ private fun App() {
                 var contentFocusSignal by remember { mutableIntStateOf(0) }
                 var contentFocusTarget by remember { mutableStateOf(BrowseFocusTarget.AUTO) }
 
+                // 全局弹窗（退出确认 / 睡眠定时 / 预约提醒）关闭后，自动把焦点平稳交还给当前内容列表，防止光标丢失
+                val anyGlobalModal = showExitConfirm || showSleepTimer || dueReminder != null
+                var prevGlobalModal by remember { mutableStateOf(false) }
+                LaunchedEffect(anyGlobalModal) {
+                    if (prevGlobalModal && !anyGlobalModal) {
+                        contentFocusTarget = BrowseFocusTarget.CHANNELS
+                        contentFocusSignal++
+                    }
+                    prevGlobalModal = anyGlobalModal
+                }
+
                 BackHandler(enabled = !showExitConfirm) {
                     if (activeChannel != null) {
                         // 正在播放时，按返回键收起悬浮电视列表页，回到纯净全屏播放
@@ -523,6 +534,15 @@ private fun App() {
             route == AppRoute.FULLSCREEN -> {
                 val playing = activeChannel
                 if (playing != null) {
+                    var playerRefocusSignal by remember { mutableIntStateOf(0) }
+                    val anyGlobalModal = showExitConfirm || showSleepTimer || dueReminder != null
+                    var prevGlobalModal by remember { mutableStateOf(false) }
+                    LaunchedEffect(anyGlobalModal) {
+                        if (prevGlobalModal && !anyGlobalModal) {
+                            playerRefocusSignal++
+                        }
+                        prevGlobalModal = anyGlobalModal
+                    }
                     PlayerOverlay(
                         vm = vm,
                         current = playing,
@@ -534,6 +554,7 @@ private fun App() {
                         errorCode = errorCode,
                         errorDetail = errorDetail,
                         clockMs = clockMs,
+                        refocusSignal = playerRefocusSignal,
                         onSelectChannel = { ch ->
                             startChannel(ch, enterFullscreen = true)
                         },
