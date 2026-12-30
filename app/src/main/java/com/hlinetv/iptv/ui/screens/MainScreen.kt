@@ -1804,7 +1804,7 @@ private fun SmartFilterBar(
         LazyRow(
             state = listState,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
-            contentPadding = PaddingValues(start = 2.dp, end = 28.dp),
+            contentPadding = PaddingValues(start = 2.dp, end = 4.dp),
             modifier = Modifier
                 .fillMaxSize()
                 .onFocusChanged { onFocusStateChanged(it.hasFocus) },
@@ -1822,18 +1822,6 @@ private fun SmartFilterBar(
                 )
             }
         }
-        // 右侧柔和渐隐遮罩，消除最右侧胶囊生硬截断感
-        Box(
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .width(34.dp)
-                .fillMaxHeight()
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(Color.Transparent, AppColors.ListPanelBg)
-                    )
-                ),
-        )
     }
 }
 
