@@ -1170,6 +1170,7 @@ fun MainScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .height(106.dp)
                             .background(noticeBgColor)
                             .focusRequester(noticeFocusRequester)
                             .onFocusChanged { noticeFocused = it.isFocused }
@@ -1231,7 +1232,7 @@ fun MainScreen(
                                 },
                             )
                             .padding(horizontal = 15.dp, vertical = 11.dp),
-                        verticalArrangement = Arrangement.spacedBy(7.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
                     ) {
                         AnimatedContent(
                             targetState = systemNotice,
@@ -2153,7 +2154,7 @@ fun BrowseNavRail(
                     Image(
                         painter = painterResource(R.drawable.ic_hline_live_logo),
                         contentDescription = "HLINE LIVE",
-                        modifier = Modifier.height(32.dp).alpha(labelAlpha),
+                        modifier = Modifier.height(22.dp).alpha(labelAlpha),
                         contentScale = ContentScale.Fit,
                     )
                 } else {
