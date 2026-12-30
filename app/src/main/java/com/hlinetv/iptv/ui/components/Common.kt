@@ -157,8 +157,7 @@ fun Modifier.tvClickable(
 }
 
 /**
- * 网络台标直连加载（Coil 自动磁盘缓存，零安装包冗余）：
- * 底层叠加极柔无边界径向微光晕，无白底块同时让纯黑台标在深蓝灰背景上清晰易读。
+ * 网络台标直连加载（Coil 自动磁盘缓存，零安装包冗余，纯净无底色与光晕）。
  */
 @Composable
 fun ChannelLogo(
@@ -170,13 +169,7 @@ fun ChannelLogo(
 ) {
     val context = LocalContext.current
     Box(
-        modifier = modifier
-            .size(width = width, height = height)
-            .background(
-                Brush.radialGradient(
-                    colors = listOf(Color(0x26E2EEFF), Color.Transparent),
-                )
-            ),
+        modifier = modifier.size(width = width, height = height),
         contentAlignment = Alignment.Center,
     ) {
         if (!logoUrl.isNullOrBlank()) {

@@ -102,7 +102,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             "https://raw.githubusercontent.com/Harleyline/hline-home/main/playlist-filtered.m3u8"
     }
 
-    private fun downloadPlaylistText(url: String): String {
+    private suspend fun downloadPlaylistText(url: String): String {
         val candidates = if (url == DEFAULT_SOURCE_URL || url == DEFAULT_SOURCE_FALLBACK_URL) {
             listOf(DEFAULT_SOURCE_URL, DEFAULT_SOURCE_FALLBACK_URL)
         } else {
