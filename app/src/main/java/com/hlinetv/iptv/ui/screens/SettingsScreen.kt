@@ -1001,7 +1001,7 @@ private fun CompactToggleRow(
                 modifier = Modifier
                     .width(36.dp)
                     .height(20.dp)
-                    .clip(PillShape)
+                    .clip(RoundedCornerShape(999.dp))
                     .background(trackColor)
                     .padding(2.dp),
                 contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,
