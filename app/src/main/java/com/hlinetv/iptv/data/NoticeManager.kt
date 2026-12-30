@@ -132,8 +132,21 @@ object NoticeManager {
     }
 
     private fun publishVisible() {
-        val filtered = rawCards
-            .filterNot { it.id in dismissedIds }
+        val primary = rawCards.filterNot { it.id in dismissedIds }
+        // 若远端（如 CDN 旧缓存）有效卡片不足 5 张，自动用内置卡片按频道/ID 去重补齐，保证满 5 卡展示
+        val merged = if (primary.size < MAX_VISIBLE_CARDS) {
+            val seenIds = primary.map { it.id }.toHashSet()
+            val seenChannels = primary.mapNotNull { it.channel }.toHashSet()
+            val extras = defaultCards.filter { card ->
+                card.id !in dismissedIds &&
+                    card.id !in seenIds &&
+                    (card.channel == null || card.channel !in seenChannels)
+            }
+            primary + extras
+        } else {
+            primary
+        }
+        val filtered = merged
             .sortedByDescending { it.pinned }
             .take(MAX_VISIBLE_CARDS)
         _notices.value = filtered
