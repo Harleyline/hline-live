@@ -55,8 +55,9 @@ object AppColors {
     val EpgProgress = Color(0xFF38A8F5)
     val NowLine = Color(0xFF38A8F5)
 
-    val FocusPill = Color(0xFFF2F6FC)
-    val FocusText = Color(0xFF0E1621)
+    // 高亮电光钴蓝焦点胶囊 + 纯白文字：兼容白色台标（如 CCTV 白色台标）与彩色台标，告别白底吃白标
+    val FocusPill = Color(0xFF2374E1)
+    val FocusText = Color(0xFFFFFFFF)
 
     val Favorite = Color(0xFFFFD60A)
     val LiveRed = Color(0xFFFF453A)

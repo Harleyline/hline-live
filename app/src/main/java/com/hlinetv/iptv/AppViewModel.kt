@@ -97,7 +97,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         const val DEFAULT_SOURCE_ID = "main"
         const val DEFAULT_SOURCE_NAME = "HLine 直播源"
         const val DEFAULT_SOURCE_URL =
+            "https://fastly.jsdelivr.net/gh/Harleyline/hline-home@main/playlist-filtered.m3u8"
+        const val DEFAULT_SOURCE_FALLBACK_URL =
             "https://raw.githubusercontent.com/Harleyline/hline-home/main/playlist-filtered.m3u8"
+    }
+
+    private fun downloadPlaylistText(url: String): String {
+        val candidates = if (url == DEFAULT_SOURCE_URL || url == DEFAULT_SOURCE_FALLBACK_URL) {
+            listOf(DEFAULT_SOURCE_URL, DEFAULT_SOURCE_FALLBACK_URL)
+        } else {
+            listOf(url)
+        }
+        var lastError: Throwable? = null
+        for (u in candidates) {
+            try {
+                val txt = Downloader.getText(u)
+                if (txt.isNotBlank()) return txt
+            } catch (t: Throwable) {
+                lastError = t
+            }
+        }
+        throw lastError ?: IllegalStateException("Empty playlist")
     }
 
     init {
@@ -107,6 +127,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val merged = ArrayList<Channel>()
             val counts = HashMap<String, Int>()
             if (loadedSources.isNotEmpty()) {
+                // 旧版安装已保存的 GitHub 源站地址自动静默升级为国内直连 fastly.jsdelivr.net CDN
+                var migrated = false
+                loadedSources = loadedSources.map { src ->
+                    if (src.url == DEFAULT_SOURCE_FALLBACK_URL) {
+                        migrated = true
+                        src.copy(url = DEFAULT_SOURCE_URL)
+                    } else src
+                }
+                if (migrated) fileStore.saveSources(loadedSources)
                 prefsStore.markDefaultSourceSeeded()
                 _sources.value = loadedSources
                 loadedSources.forEach { src ->
@@ -115,9 +144,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     merged.addAll(chs)
                 }
             } else if (!prefsStore.isDefaultSourceSeeded()) {
-                // 首次安装自动接入 GitHub 默认直播源，开箱即看
+                // 首次安装自动接入国内直连官方直播源（CDN 优先 + GitHub 兜底），开箱即看
                 val seeded = runCatching {
-                    val text = Downloader.getText(DEFAULT_SOURCE_URL)
+                    val text = downloadPlaylistText(DEFAULT_SOURCE_URL)
                     val parsed = M3UParser.parse(text, DEFAULT_SOURCE_ID)
                     if (parsed.isNotEmpty()) {
                         val src = PlaylistSource(
@@ -309,7 +338,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             var anyUpdated = false
             _sources.value.forEach { src ->
                 try {
-                    val text = Downloader.getText(src.url)
+                    val text = downloadPlaylistText(src.url)
                     val chs = M3UParser.parse(text, src.id)
                     if (chs.isNotEmpty()) {
                         fileStore.saveChannels(src.id, chs)
